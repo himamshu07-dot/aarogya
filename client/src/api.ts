@@ -93,14 +93,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  getAppointments: (params: { phone?: string; hospitalId?: string }, token?: string | null) => {
+  getAppointments: (
+    params: { phone?: string; hospitalId?: string; doctorId?: string },
+    token?: string | null,
+  ) => {
     const q = new URLSearchParams();
     if (params.phone) q.set('phone', params.phone);
     if (params.hospitalId) q.set('hospitalId', params.hospitalId);
+    if (params.doctorId) q.set('doctorId', params.doctorId);
     return request<{ appointments: Appointment[] }>(`/api/appointments?${q.toString()}`, {}, token);
   },
   cancelAppointment: (id: string) =>
     request<{ ok: boolean }>(`/api/appointments/${id}/cancel`, { method: 'POST' }),
+  completeAppointment: (id: string, token: string) =>
+    request<{ ok: boolean }>(`/api/appointments/${id}/complete`, { method: 'POST' }, token),
 
   // Emergency Ambulance (zero login required to request or track)
   createAmbulanceRequest: (payload: {

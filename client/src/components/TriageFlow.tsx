@@ -143,18 +143,18 @@ export function TriageFlow({ onEmergencyTriggered, onRoutineRecommendation }: Pr
                     const styles =
                       ans === 'no'
                         ? active
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          ? 'bg-[#32102F] text-white border-[#32102F]'
+                          : 'bg-white text-[#1C1C19] border-[#D1C3CB] hover:bg-[#F0EDE8]'
                         : active
-                          ? 'bg-red-700 text-white border-red-700'
-                          : 'bg-white text-red-700 border-red-200 hover:bg-red-50';
+                          ? 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                          : 'bg-white text-[#B91C1C] border-[#B91C1C]/30 hover:bg-[#FEE2E2]';
                     return (
                       <button
                         key={ans}
                         type="button"
                         disabled={submitting}
                         onClick={() => handleRedFlagChange(q.key, ans)}
-                        className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold uppercase transition ${styles}`}
+                        className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-bold uppercase transition ${styles}`}
                       >
                         {ans === 'unsure' ? 'Not Sure' : ans}
                       </button>
@@ -165,15 +165,15 @@ export function TriageFlow({ onEmergencyTriggered, onRoutineRecommendation }: Pr
             ))}
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <p className="text-xs text-slate-500">
-              Answering <strong>Yes</strong> or <strong>Not Sure</strong> routes straight to 112 / 108 & ambulance dispatch.
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#D1C3CB]/60 pt-4">
+            <p className="text-xs text-[#4E444B]">
+              Answering <strong>Yes</strong> or <strong>Not Sure</strong> routes straight to 112 / 108 &amp; ambulance dispatch.
             </p>
             <button
               type="button"
               disabled={hasAnyRedFlagOrUnsure || submitting}
               onClick={() => setStep('details')}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-[#32102F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4A2545] disabled:opacity-50"
             >
               None of these — Continue
               <ArrowRight className="h-4 w-4" />

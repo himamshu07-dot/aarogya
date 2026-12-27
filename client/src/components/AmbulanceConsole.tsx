@@ -111,18 +111,18 @@ export function AmbulanceConsole({ user, token, refreshSignal, onDataUpdated }: 
   return (
     <div className="space-y-5">
       {/* Unit Header */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="rounded-2xl border border-[#D1C3CB] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3 py-0.5 text-xs font-semibold text-[#78350F]">
               <Ambulance className="h-3.5 w-3.5" />
               Ambulance Operator Console (1 Active Request Max)
             </span>
-            <h2 className="mt-1.5 text-xl font-bold text-slate-900">
+            <h2 className="mt-1.5 font-editorial text-2xl font-semibold text-[#1C1C19]">
               {myUnit ? `${myUnit.vehicleNumber} · ${myUnit.operatorName}` : user.name}
             </h2>
             {myUnit && (
-              <p className="mt-0.5 text-xs text-slate-600">
+              <p className="mt-0.5 text-xs text-[#4E444B]">
                 Driver: {myUnit.driverName} · Base: {myUnit.baseArea} ·{' '}
                 <strong>{myUnit.hasParamedic ? 'Trained Paramedic ALS' : 'Basic BLS'}</strong>
               </p>
@@ -131,10 +131,10 @@ export function AmbulanceConsole({ user, token, refreshSignal, onDataUpdated }: 
 
           {myUnit && (
             <span
-              className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold uppercase ${
+              className={`rounded-full px-3.5 py-1.5 font-mono text-xs font-bold uppercase ${
                 myUnit.status === 'available'
-                  ? 'bg-emerald-100 text-emerald-900'
-                  : 'bg-red-100 text-red-900'
+                  ? 'bg-[#ECFDF5] text-[#065F46]'
+                  : 'bg-[#FEE2E2] text-[#7F1D1D]'
               }`}
             >
               Unit Status: {myUnit.status}

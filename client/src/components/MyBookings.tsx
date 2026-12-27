@@ -46,9 +46,11 @@ export function MyBookings({ defaultPhone = '+91-99001-12233', refreshSignal, on
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-        <h2 className="text-base font-bold text-slate-900">Your Confirmed Appointments</h2>
-        <p className="mt-0.5 text-xs text-slate-500">
+      <div className="rounded-2xl border border-[#D1C3CB] bg-white p-5">
+        <h2 className="font-editorial text-xl font-semibold text-[#1C1C19]">
+          Your Confirmed Appointments
+        </h2>
+        <p className="mt-1 text-xs text-[#4E444B]">
           Look up bookings by mobile number. Cancelling immediately frees the slot in PostgreSQL for other patients.
         </p>
 
@@ -64,12 +66,12 @@ export function MyBookings({ defaultPhone = '+91-99001-12233', refreshSignal, on
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+91-99001-12233"
-            className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            className="flex-1 rounded-xl border border-[#D1C3CB] bg-[#F6F3EE] px-3.5 py-2 font-mono text-sm focus:border-[#32102F] focus:bg-white focus:outline-none"
           />
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#32102F] px-5 py-2 text-sm font-semibold text-white hover:bg-[#4A2545]"
           >
             <Search className="h-4 w-4" />
             Lookup

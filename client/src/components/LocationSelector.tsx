@@ -54,12 +54,12 @@ export function LocationSelector({
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+    <div className="space-y-3 rounded-2xl border border-[#D1C3CB] bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-          <MapPin className="h-4 w-4 text-teal-700" />
+        <div className="flex items-center gap-2 text-sm font-semibold text-[#1C1C19]">
+          <MapPin className="h-4 w-4 text-[#924A31]" />
           <span>Your Location</span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
+          <span className="rounded-full bg-[#F0EDE8] px-2.5 py-0.5 font-mono text-xs font-normal tabular-nums text-[#4E444B]">
             {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
           </span>
         </div>
@@ -68,7 +68,7 @@ export function LocationSelector({
           <button
             type="button"
             onClick={handleUseGps}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#D1C3CB] bg-[#EEDEE7] px-3 py-1.5 text-xs font-semibold text-[#32102F] transition hover:bg-[#F7DFF2]"
           >
             <LocateFixed className="h-3.5 w-3.5" />
             Use GPS
@@ -76,7 +76,7 @@ export function LocationSelector({
           <button
             type="button"
             onClick={() => setShowMap((v) => !v)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#D1C3CB] bg-[#F6F3EE] px-3 py-1.5 text-xs font-semibold text-[#1C1C19] transition hover:bg-[#F0EDE8]"
           >
             <Navigation className="h-3.5 w-3.5" />
             {showMap ? 'Hide Map Pin' : 'Place Pin on Map'}
@@ -86,13 +86,13 @@ export function LocationSelector({
 
       <div className="grid gap-2.5 sm:grid-cols-2">
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">
+          <label className="mb-1 block text-xs font-medium text-[#4E444B]">
             Quick Bengaluru Landmark (Fallback)
           </label>
           <select
             value={landmarks.find((l) => l.name === location.landmark)?.id || ''}
             onChange={(e) => handleSelectLandmark(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none"
+            className="w-full rounded-xl border border-[#D1C3CB] bg-[#F6F3EE] px-3 py-2 text-sm text-[#1C1C19] focus:border-[#32102F] focus:bg-white focus:outline-none"
           >
             <option value="">Select a nearby landmark...</option>
             {landmarks.map((l) => (
@@ -104,7 +104,7 @@ export function LocationSelector({
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">
+          <label className="mb-1 block text-xs font-medium text-[#4E444B]">
             Exact Landmark / Gate / Apartment Note
           </label>
           <input
@@ -115,7 +115,7 @@ export function LocationSelector({
               onChange({ ...location, landmark: e.target.value || 'Pinned location' });
             }}
             placeholder="e.g., Near Sony Signal, Gate 2"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none"
+            className="w-full rounded-xl border border-[#D1C3CB] bg-[#F6F3EE] px-3 py-2 text-sm text-[#1C1C19] focus:border-[#32102F] focus:bg-white focus:outline-none"
           />
         </div>
       </div>

@@ -57,6 +57,21 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
         encryptHealthData('Asthma inhaler carried'),
       ],
     );
+    await db.query(
+      `INSERT INTO users
+       (id, name, email, phone, role, password_hash, hospital_id, doctor_id)
+       VALUES ($1,$2,$3,$4,'doctor',$5,$6,$7)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        'user-doc-manipal-cardio',
+        'Dr. Ananya Rao · Cardiology',
+        'doctor@manipal.smartcare.in',
+        '+91-80-2502-4455',
+        demoHashExisting,
+        'hosp-manipal',
+        'doc-manipal-cardio',
+      ],
+    );
     return;
   }
 
@@ -296,6 +311,23 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
       encrypted_medical_alerts: encryptHealthData('Asthma inhaler carried'),
     },
     {
+      id: 'user-doc-manipal-cardio',
+      name: 'Dr. Ananya Rao · Cardiology',
+      email: 'doctor@manipal.smartcare.in',
+      phone: '+91-80-2502-4455',
+      role: 'doctor',
+      hospital_id: 'hosp-manipal',
+      ambulance_id: null,
+      doctor_id: 'doc-manipal-cardio',
+      saved_landmark: null,
+      saved_lat: null,
+      saved_lng: null,
+      emergency_contact_name: null,
+      emergency_contact_phone: null,
+      blood_group: null,
+      encrypted_medical_alerts: null,
+    },
+    {
       id: 'user-hosp-manipal',
       name: 'Manipal Front Desk',
       email: 'hospital@manipal.smartcare.in',
@@ -364,11 +396,12 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
   for (const u of users) {
     await db.query(
       `INSERT INTO users
-       (id, name, email, phone, role, password_hash, hospital_id, ambulance_id, saved_landmark, saved_lat, saved_lng, emergency_contact_name, emergency_contact_phone, blood_group, encrypted_medical_alerts)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+       (id, name, email, phone, role, password_hash, hospital_id, ambulance_id, doctor_id, saved_landmark, saved_lat, saved_lng, emergency_contact_name, emergency_contact_phone, blood_group, encrypted_medical_alerts)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [
         u.id, u.name, u.email, u.phone, u.role, demoHash,
-        u.hospital_id, u.ambulance_id, u.saved_landmark, u.saved_lat, u.saved_lng,
+        u.hospital_id, u.ambulance_id, (u as { doctor_id?: string | null }).doctor_id ?? null,
+        u.saved_landmark, u.saved_lat, u.saved_lng,
         u.emergency_contact_name, u.emergency_contact_phone, u.blood_group, u.encrypted_medical_alerts,
       ],
     );

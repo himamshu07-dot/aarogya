@@ -48,10 +48,11 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   email TEXT UNIQUE NOT NULL,
   phone TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('patient', 'hospital_admin', 'ambulance_operator')),
+  role TEXT NOT NULL CHECK (role IN ('patient', 'doctor', 'hospital_admin', 'ambulance_operator')),
   password_hash TEXT NOT NULL,
   hospital_id TEXT REFERENCES hospitals(id) ON DELETE SET NULL,
   ambulance_id TEXT REFERENCES ambulances(id) ON DELETE SET NULL,
+  doctor_id TEXT REFERENCES doctors(id) ON DELETE SET NULL,
   saved_landmark TEXT,
   saved_lat DOUBLE PRECISION,
   saved_lng DOUBLE PRECISION,
@@ -63,6 +64,9 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 -- Safe idempotent migrations for existing local PGlite databases
+ALTER TABLE users ADD COLUMN IF NOT EXISTS doctor_id TEXT REFERENCES doctors(id) ON DELETE SET NULL;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('patient', 'doctor', 'hospital_admin', 'ambulance_operator'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS saved_landmark TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS saved_lat DOUBLE PRECISION;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS saved_lng DOUBLE PRECISION;

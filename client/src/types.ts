@@ -1,4 +1,4 @@
-export type UserRole = 'patient' | 'hospital_admin' | 'ambulance_operator';
+export type UserRole = 'patient' | 'doctor' | 'hospital_admin' | 'ambulance_operator';
 
 export interface PatientProfile {
   savedLandmark: string | null;
@@ -18,6 +18,7 @@ export interface AuthUser {
   role: UserRole;
   hospitalId: string | null;
   ambulanceId: string | null;
+  doctorId: string | null;
   patientProfile?: PatientProfile;
 }
 

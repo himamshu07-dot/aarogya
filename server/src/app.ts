@@ -121,6 +121,7 @@ export function createApp(
     password_hash?: string;
     hospital_id: string | null;
     ambulance_id: string | null;
+    doctor_id: string | null;
     saved_landmark: string | null;
     saved_lat: number | null;
     saved_lng: number | null;
@@ -139,6 +140,7 @@ export function createApp(
       role: row.role,
       hospitalId: row.hospital_id,
       ambulanceId: row.ambulance_id,
+      doctorId: row.doctor_id ?? null,
     };
     if (row.role === 'patient') {
       base.patientProfile = {
@@ -157,7 +159,7 @@ export function createApp(
   // Auth & Demo Role Switcher
   app.get('/api/auth/demo-accounts', async (_req, res) => {
     const rows = await db.query<UserDbRow>(
-      `SELECT id, name, email, phone, role, hospital_id, ambulance_id,
+      `SELECT id, name, email, phone, role, hospital_id, ambulance_id, doctor_id,
               saved_landmark, saved_lat, saved_lng, emergency_contact_name,
               emergency_contact_phone, blood_group, encrypted_medical_alerts
        FROM users
@@ -172,6 +174,7 @@ export function createApp(
         role: u.role,
         hospitalId: u.hospital_id,
         ambulanceId: u.ambulance_id,
+        doctorId: u.doctor_id ?? null,
       })),
     });
   });
@@ -656,9 +659,9 @@ export function createApp(
 
   app.get('/api/appointments', async (req: AuthenticatedRequest, res) => {
     const hospitalId = typeof req.query.hospitalId === 'string' ? req.query.hospitalId : undefined;
+    const doctorId = typeof req.query.doctorId === 'string' ? req.query.doctorId : undefined;
     const phone = typeof req.query.phone === 'string' ? req.query.phone.trim() : undefined;
 
-    // Role check: hospital view requires hospital_admin for that hospital
     if (hospitalId) {
       if (!req.user || req.user.role !== 'hospital_admin') {
         res.status(403).json({ error: 'Hospital administrator authentication required.' });
@@ -668,8 +671,17 @@ export function createApp(
         res.status(403).json({ error: 'Access denied for another hospital.' });
         return;
       }
+    } else if (doctorId) {
+      if (!req.user || (req.user.role !== 'doctor' && req.user.role !== 'hospital_admin')) {
+        res.status(403).json({ error: 'Doctor authentication required.' });
+        return;
+      }
+      if (req.user.role === 'doctor' && req.user.doctorId && req.user.doctorId !== doctorId) {
+        res.status(403).json({ error: 'Access denied for another doctor queue.' });
+        return;
+      }
     } else if (!phone) {
-      res.status(400).json({ error: 'Provide either phone or hospitalId query parameter.' });
+      res.status(400).json({ error: 'Provide phone, doctorId, or hospitalId query parameter.' });
       return;
     }
 
@@ -680,17 +692,26 @@ export function createApp(
          JOIN hospitals h ON h.id = a.hospital_id
          WHERE a.hospital_id = $1
          ORDER BY a.slot_start ASC`
-      : `SELECT a.*, d.name AS doctor_name, d.specialty, h.name AS hospital_name
-         FROM appointments a
-         JOIN doctors d ON d.id = a.doctor_id
-         JOIN hospitals h ON h.id = a.hospital_id
-         WHERE a.patient_phone = $1
-         ORDER BY a.created_at DESC`;
+      : doctorId
+        ? `SELECT a.*, d.name AS doctor_name, d.specialty, h.name AS hospital_name
+           FROM appointments a
+           JOIN doctors d ON d.id = a.doctor_id
+           JOIN hospitals h ON h.id = a.hospital_id
+           WHERE a.doctor_id = $1
+           ORDER BY a.slot_start ASC`
+        : `SELECT a.*, d.name AS doctor_name, d.specialty, h.name AS hospital_name
+           FROM appointments a
+           JOIN doctors d ON d.id = a.doctor_id
+           JOIN hospitals h ON h.id = a.hospital_id
+           WHERE a.patient_phone = $1
+           ORDER BY a.created_at DESC`;
 
-    const param = hospitalId || phone!;
+    const param = hospitalId || doctorId || phone!;
     const rows = await db.query<Record<string, unknown>>(queryText, [param]);
 
-    const includeDecryptedNotes = Boolean(req.user?.role === 'hospital_admin');
+    const includeDecryptedNotes = Boolean(
+      req.user?.role === 'hospital_admin' || req.user?.role === 'doctor',
+    );
 
     res.json({
       appointments: rows.rows.map((r) => ({
@@ -711,6 +732,26 @@ export function createApp(
       })),
     });
   });
+
+  app.post(
+    '/api/appointments/:id/complete',
+    requireRole('doctor', 'hospital_admin'),
+    async (req, res) => {
+      const updated = await db.query<{ id: string; doctor_id: string; hospital_id: string }>(
+        `UPDATE appointments
+         SET status = 'completed'
+         WHERE id = $1 AND status = 'confirmed'
+         RETURNING id, doctor_id, hospital_id`,
+        [String(req.params.id)],
+      );
+      if (updated.rows.length === 0) {
+        res.status(404).json({ error: 'Confirmed appointment not found.' });
+        return;
+      }
+      eventBus.emit('appointment_update', { ...updated.rows[0], status: 'completed' });
+      res.json({ ok: true, id: req.params.id, status: 'completed' });
+    },
+  );
 
   app.post('/api/appointments/:id/cancel', async (req, res) => {
     const updated = await db.query<{ id: string; doctor_id: string; hospital_id: string }>(

@@ -85,27 +85,30 @@ const LANG_CONFIG: Record<
 };
 
 interface Props {
+  language: SupportedLanguage;
+  onLanguageChange: (lang: SupportedLanguage) => void;
   location: UserLocation;
   onSelectHospitalSpecialty: (specialty: string, triageLogId?: string) => void;
   onTriggerEmergency: (reason: string) => void;
 }
 
 export function AiCareAgent({
+  language,
+  onLanguageChange,
   location,
   onSelectHospitalSpecialty,
   onTriggerEmergency,
 }: Props) {
-  const [language, setLanguage] = useState<SupportedLanguage>('en');
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [benchmark, setBenchmark] = useState<AiBenchmarkSummary | null>(null);
   const [showBenchmark, setShowBenchmark] = useState(false);
 
   const [turns, setTurns] = useState<TurnItem[]>([
     {
-      id: 'welcome-en',
+      id: `welcome-${language}`,
       role: 'assistant',
-      content: LANG_CONFIG.en.greeting,
-      language: 'en',
+      content: LANG_CONFIG[language].greeting,
+      language,
     },
   ]);
   const [input, setInput] = useState('');
@@ -121,6 +124,21 @@ export function AiCareAgent({
     api.getAiStatus().then(setAiStatus).catch(() => {});
     api.getAiBenchmark().then(setBenchmark).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setSpeechNotice(null);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setTurns([
+      {
+        id: `welcome-${language}-${Date.now()}`,
+        role: 'assistant',
+        content: LANG_CONFIG[language].greeting,
+        language,
+      },
+    ]);
+  }, [language]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -142,24 +160,8 @@ export function AiCareAgent({
       utter.rate = 0.98;
       window.speechSynthesis.speak(utter);
     } catch {
-      // Ignore speech synthesis errors on restricted browsers
+      // ignore
     }
-  };
-
-  const handleLanguageChange = (nextLang: SupportedLanguage) => {
-    setLanguage(nextLang);
-    setSpeechNotice(null);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setTurns([
-      {
-        id: `welcome-${nextLang}-${Date.now()}`,
-        role: 'assistant',
-        content: LANG_CONFIG[nextLang].greeting,
-        language: nextLang,
-      },
-    ]);
   };
 
   const handleSend = async (textOverride?: string) => {
@@ -293,37 +295,37 @@ export function AiCareAgent({
     return (
       <div
         key={h.id}
-        className="rounded-xl border border-teal-200 bg-white p-3 text-xs shadow-xs"
+        className="rounded-xl border border-[#D1C3CB] bg-white p-3.5 text-xs"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Building2 className="h-4 w-4 text-teal-700" />
+            <p className="flex items-center gap-1.5 font-editorial text-sm font-semibold text-[#1C1C19]">
+              <Building2 className="h-4 w-4 text-[#924A31]" />
               {h.name}
             </p>
-            <p className="mt-0.5 font-semibold text-teal-800">{h.reasonSummary}</p>
+            <p className="mt-0.5 font-semibold text-[#32102F]">{h.reasonSummary}</p>
           </div>
-          <span className="rounded-full bg-teal-50 px-2 py-0.5 font-bold text-teal-800 ring-1 ring-teal-200">
+          <span className="rounded-full bg-[#EEDEE7] px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#32102F]">
             Score {Math.round(h.score * 100)}/100
           </span>
         </div>
 
         {firstDoc && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F3EE] px-3 py-2">
             <div className="flex items-center gap-2">
-              <Stethoscope className="h-4 w-4 text-teal-700" />
+              <Stethoscope className="h-4 w-4 text-[#32102F]" />
               <div>
-                <p className="font-bold text-slate-900">{firstDoc.name}</p>
-                <p className="text-[11px] text-slate-600">
+                <p className="font-semibold text-[#1C1C19]">{firstDoc.name}</p>
+                <p className="font-mono text-[11px] tabular-nums text-[#4E444B]">
                   {firstDoc.specialty} · ₹{firstDoc.consultationFeeInr}
-                  {firstDoc.nextSlot ? ` · Next slot ${firstDoc.nextSlot.label}` : ''}
+                  {firstDoc.nextSlot ? ` · Next ${firstDoc.nextSlot.label}` : ''}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => onSelectHospitalSpecialty(firstDoc.specialty)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[#32102F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4A2545]"
             >
               Book Slot
               <ArrowRight className="h-3.5 w-3.5" />
@@ -336,21 +338,23 @@ export function AiCareAgent({
 
   return (
     <div className="space-y-4">
-      {/* Top Control Bar: Languages + Voice + Gemini/Benchmark Status */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+      {/* Editorial Top Control Bar */}
+      <div className="rounded-2xl border border-[#D1C3CB] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#32102F] text-white">
               <Bot className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="flex flex-wrap items-center gap-2 text-base font-extrabold text-slate-900">
-                SmartCare Multilingual AI Doctor Assistant
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-editorial text-xl font-semibold text-[#1C1C19]">
+                  Multilingual AI Care Agent
+                </h2>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                     aiStatus?.geminiConfigured
-                      ? 'bg-emerald-100 text-emerald-900'
-                      : 'bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200'
+                      ? 'bg-[#ECFDF5] text-[#065F46]'
+                      : 'bg-[#EEDEE7] text-[#32102F]'
                   }`}
                 >
                   <Sparkles className="h-3 w-3" />
@@ -358,26 +362,25 @@ export function AiCareAgent({
                     ? `Google Gemini (${aiStatus.model})`
                     : 'Clinical Engine + Gemini Ready'}
                 </span>
-              </h2>
-              <p className="text-xs text-slate-500">
-                Speaks &amp; understands English, हिन्दी (Hindi), and ಕನ್ನಡ (Kannada) · Non-diagnostic clinical intake
+              </div>
+              <p className="mt-0.5 text-xs text-[#4E444B]">
+                Speaks &amp; understands English, हिन्दी (Hindi), and ಕನ್ನಡ (Kannada) · Non-diagnostic intake
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Language Selector */}
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-              <Languages className="ml-1.5 h-3.5 w-3.5 text-slate-500" />
+            <div className="inline-flex items-center gap-1 rounded-full border border-[#D1C3CB] bg-[#F6F3EE] p-1">
+              <Languages className="ml-2 h-3.5 w-3.5 text-[#4E444B]" />
               {(['en', 'hi', 'kn'] as SupportedLanguage[]).map((code) => (
                 <button
                   key={code}
                   type="button"
-                  onClick={() => handleLanguageChange(code)}
-                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  onClick={() => onLanguageChange(code)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
                     language === code
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-white'
+                      ? 'bg-[#32102F] text-white'
+                      : 'text-[#4E444B] hover:text-[#1C1C19]'
                   }`}
                 >
                   {code === 'en' ? 'English' : code === 'hi' ? 'हिन्दी' : 'ಕನ್ನಡ'}
@@ -393,10 +396,10 @@ export function AiCareAgent({
                   window.speechSynthesis.cancel();
                 }
               }}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                 voiceOutput
-                  ? 'border-teal-200 bg-teal-50 text-teal-900'
-                  : 'border-slate-200 bg-white text-slate-600'
+                  ? 'border-[#D1C3CB] bg-[#EEDEE7] text-[#32102F]'
+                  : 'border-[#D1C3CB] bg-white text-[#4E444B]'
               }`}
             >
               {voiceOutput ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
@@ -407,7 +410,7 @@ export function AiCareAgent({
               <button
                 type="button"
                 onClick={() => setShowBenchmark((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#ECFDF5] px-3 py-1.5 font-mono text-xs font-semibold tabular-nums text-[#065F46] hover:bg-[#D2EBAE]"
               >
                 <Award className="h-3.5 w-3.5" />
                 Eval: {benchmark.specialtyAccuracyPct}% ({benchmark.totalCases} cases)
@@ -417,43 +420,37 @@ export function AiCareAgent({
         </div>
 
         {showBenchmark && benchmark && (
-          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950">
+          <div className="mt-4 rounded-xl border border-[#047857]/30 bg-[#ECFDF5] p-3.5 text-xs text-[#065F46]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-bold">
+              <p className="font-semibold">
                 Multilingual Clinical Training &amp; Evaluation Benchmark ({benchmark.totalCases} Cases)
               </p>
-              <span className="font-bold text-emerald-800">
+              <span className="font-mono font-bold tabular-nums">
                 Red-Flag Recall: {benchmark.redFlagRecallPct}% ({benchmark.redFlagCaught}/
                 {benchmark.redFlagTotal})
               </span>
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              <div className="rounded-lg bg-white px-2.5 py-1.5">
+              <div className="rounded-lg bg-white px-3 py-1.5 font-mono text-[#1C1C19]">
                 English: <strong>{benchmark.byLanguage.en.accuracyPct}%</strong> (
                 {benchmark.byLanguage.en.passed}/{benchmark.byLanguage.en.total})
               </div>
-              <div className="rounded-lg bg-white px-2.5 py-1.5">
-                हिन्दी (Hindi): <strong>{benchmark.byLanguage.hi.accuracyPct}%</strong> (
+              <div className="rounded-lg bg-white px-3 py-1.5 font-mono text-[#1C1C19]">
+                हिन्दी: <strong>{benchmark.byLanguage.hi.accuracyPct}%</strong> (
                 {benchmark.byLanguage.hi.passed}/{benchmark.byLanguage.hi.total})
               </div>
-              <div className="rounded-lg bg-white px-2.5 py-1.5">
-                ಕನ್ನಡ (Kannada): <strong>{benchmark.byLanguage.kn.accuracyPct}%</strong> (
+              <div className="rounded-lg bg-white px-3 py-1.5 font-mono text-[#1C1C19]">
+                ಕನ್ನಡ: <strong>{benchmark.byLanguage.kn.accuracyPct}%</strong> (
                 {benchmark.byLanguage.kn.passed}/{benchmark.byLanguage.kn.total})
               </div>
             </div>
-            {!aiStatus?.geminiConfigured && (
-              <p className="mt-2 text-[11px] text-slate-600">
-                To link live Google Gemini 2.5 Flash LLM responses, add your free{' '}
-                <code>GEMINI_API_KEY</code> to <code>server/.env</code> and restart — the deterministic red-flag safety guardrail remains active in both modes.
-              </p>
-            )}
           </div>
         )}
       </div>
 
-      {/* Chat Conversation Window */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="max-h-[460px] space-y-4 overflow-y-auto p-4">
+      {/* Chat Conversation Surface */}
+      <div className="rounded-2xl border border-[#D1C3CB] bg-white">
+        <div className="max-h-[460px] space-y-4 overflow-y-auto p-5">
           {turns.map((turn) => (
             <div
               key={turn.id}
@@ -462,10 +459,10 @@ export function AiCareAgent({
               <div
                 className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm sm:max-w-[82%] ${
                   turn.role === 'user'
-                    ? 'bg-teal-700 text-white'
+                    ? 'bg-[#32102F] text-white'
                     : turn.meta?.redFlagTriggered
-                      ? 'border-2 border-red-400 bg-red-50 text-red-950'
-                      : 'border border-slate-200 bg-slate-50 text-slate-900'
+                      ? 'border-2 border-[#B91C1C] bg-[#FEE2E2] text-[#7F1D1D]'
+                      : 'border border-[#D1C3CB]/70 bg-[#F6F3EE] text-[#1C1C19]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -475,25 +472,24 @@ export function AiCareAgent({
                       type="button"
                       title="Listen aloud"
                       onClick={() => speakText(turn.content, turn.language)}
-                      className="mt-0.5 shrink-0 cursor-pointer rounded-md p-1 text-slate-500 hover:bg-white hover:text-teal-700"
+                      className="mt-0.5 shrink-0 cursor-pointer rounded-md p-1 text-[#4E444B] hover:bg-white hover:text-[#32102F]"
                     >
                       <Volume2 className="h-4 w-4" />
                     </button>
                   )}
                 </div>
 
-                {/* Emergency Action Card inside chat */}
                 {turn.meta?.redFlagTriggered && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-red-200 pt-3">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#B91C1C]/30 pt-3">
                     <a
                       href="tel:112"
-                      className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#B91C1C] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#991B1B]"
                     >
                       <PhoneCall className="h-3.5 w-3.5" /> Call 112
                     </a>
                     <a
                       href="tel:108"
-                      className="inline-flex items-center gap-1 rounded-lg bg-amber-300 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-200"
+                      className="inline-flex items-center gap-1 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#B91C1C] hover:bg-[#FCF9F4]"
                     >
                       <PhoneCall className="h-3.5 w-3.5" /> Call 108
                     </a>
@@ -502,7 +498,7 @@ export function AiCareAgent({
                       onClick={() =>
                         onTriggerEmergency(turn.meta?.redFlagReason || 'AI Emergency Red Flag')
                       }
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-red-900 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-red-950"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#7F1D1D] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C]"
                     >
                       <Siren className="h-3.5 w-3.5" />
                       Dispatch Ambulance Now
@@ -510,14 +506,13 @@ export function AiCareAgent({
                   </div>
                 )}
 
-                {/* Live Recommended Hospitals & Doctors inside chat */}
                 {turn.meta &&
                   !turn.meta.redFlagTriggered &&
                   turn.meta.suggestedSpecialty &&
                   turn.meta.recommendedHospitals.length > 0 && (
-                    <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                    <div className="mt-3 space-y-2 border-t border-[#D1C3CB]/70 pt-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-extrabold uppercase text-teal-900">
+                        <span className="text-xs font-bold uppercase text-[#32102F]">
                           Recommended {turn.meta.suggestedSpecialty} Hospitals ({turn.meta.urgency})
                         </span>
                         <button
@@ -528,7 +523,7 @@ export function AiCareAgent({
                               turn.meta!.triageLogId || undefined,
                             )
                           }
-                          className="cursor-pointer text-xs font-bold text-teal-700 underline hover:text-teal-900"
+                          className="cursor-pointer text-xs font-semibold text-[#924A31] underline hover:text-[#32102F]"
                         >
                           View all ranked &amp; map →
                         </button>
@@ -537,7 +532,6 @@ export function AiCareAgent({
                     </div>
                   )}
 
-                {/* Quick follow-up chips */}
                 {turn.meta && turn.meta.followUpSuggestions.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {turn.meta.followUpSuggestions.map((s) => (
@@ -546,7 +540,7 @@ export function AiCareAgent({
                         type="button"
                         disabled={sending}
                         onClick={() => handleSend(s)}
-                        className="cursor-pointer rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-50"
+                        className="cursor-pointer rounded-full border border-[#D1C3CB] bg-white px-3 py-1 text-[11px] font-semibold text-[#32102F] hover:bg-[#EEDEE7]"
                       >
                         {s}
                       </button>
@@ -555,8 +549,8 @@ export function AiCareAgent({
                 )}
 
                 {turn.meta && (
-                  <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-500">
-                    <ShieldAlert className="h-3 w-3 shrink-0" />
+                  <p className="mt-2.5 flex items-center gap-1 text-[10px] text-[#4E444B]">
+                    <ShieldAlert className="h-3 w-3 shrink-0 text-[#924A31]" />
                     {turn.meta.disclaimer}
                   </p>
                 )}
@@ -565,25 +559,25 @@ export function AiCareAgent({
           ))}
 
           {sending && (
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              <Bot className="h-4 w-4 animate-bounce text-indigo-600" />
+            <div className="flex items-center gap-2 text-xs font-medium text-[#4E444B]">
+              <Bot className="h-4 w-4 animate-bounce text-[#32102F]" />
               Analyzing symptoms &amp; checking live hospital slots...
             </div>
           )}
           <div ref={bottomRef} />
         </div>
 
-        {/* Sample Symptom Prompts for current language */}
-        <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
+        {/* Sample Prompts */}
+        <div className="border-t border-[#D1C3CB]/60 bg-[#FCF9F4] px-5 py-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-500">Try asking:</span>
+            <span className="text-[11px] font-semibold text-[#4E444B]">Try asking:</span>
             {LANG_CONFIG[language].samples.map((sample) => (
               <button
                 key={sample}
                 type="button"
                 disabled={sending}
                 onClick={() => handleSend(sample)}
-                className="cursor-pointer rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-teal-400 hover:bg-teal-50"
+                className="cursor-pointer rounded-full border border-[#D1C3CB] bg-white px-3 py-1 text-[11px] font-medium text-[#1C1C19] transition hover:border-[#32102F] hover:bg-[#EEDEE7]"
               >
                 {sample}
               </button>
@@ -591,22 +585,22 @@ export function AiCareAgent({
           </div>
         </div>
 
-        {/* Input & Voice Mic Bar */}
+        {/* Voice Mic + Input Bar */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void handleSend();
           }}
-          className="flex items-center gap-2 border-t border-slate-200 p-3"
+          className="flex items-center gap-2 border-t border-[#D1C3CB] p-3.5"
         >
           <button
             type="button"
             onClick={toggleVoiceInput}
             title={`Speak in ${LANG_CONFIG[language].label}`}
-            className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition ${
+            className={`inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition ${
               listening
-                ? 'animate-pulse border-red-600 bg-red-600 text-white'
-                : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-teal-50 hover:text-teal-800'
+                ? 'animate-pulse border-[#B91C1C] bg-[#B91C1C] text-white'
+                : 'border-[#D1C3CB] bg-[#F6F3EE] text-[#32102F] hover:bg-[#EEDEE7]'
             }`}
           >
             {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
@@ -617,14 +611,14 @@ export function AiCareAgent({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={LANG_CONFIG[language].placeholder}
-            className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
+            className="flex-1 rounded-xl border border-[#D1C3CB] bg-[#F6F3EE] px-4 py-2.5 text-sm text-[#1C1C19] focus:border-[#32102F] focus:bg-white focus:outline-none"
           />
 
           <button
             type="button"
-            onClick={() => handleLanguageChange(language)}
+            onClick={() => onLanguageChange(language)}
             title="Reset conversation"
-            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100"
+            className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#D1C3CB] text-[#4E444B] hover:bg-[#F0EDE8]"
           >
             <RotateCcw className="h-4 w-4" />
           </button>
@@ -632,7 +626,7 @@ export function AiCareAgent({
           <button
             type="submit"
             disabled={sending || !input.trim()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#32102F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4A2545] disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
             Send
@@ -640,7 +634,7 @@ export function AiCareAgent({
         </form>
 
         {speechNotice && (
-          <p className="border-t border-slate-100 bg-indigo-50 px-4 py-1.5 text-xs font-medium text-indigo-900">
+          <p className="border-t border-[#D1C3CB]/60 bg-[#EEDEE7]/60 px-5 py-2 text-xs font-medium text-[#32102F]">
             {speechNotice}
           </p>
         )}

@@ -1,13 +1,65 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+@theme {
+  /* Warm Clinical Editorial Color System (from Stitch design system) */
+  --color-emergency: #B91C1C;
+  --color-emergency-dark: #991B1B;
+  --color-emergency-container: #FEE2E2;
+  --color-on-emergency-container: #7F1D1D;
+
+  --color-warning: #B45309;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #78350F;
+
+  --color-success: #047857;
+  --color-success-container: #ECFDF5;
+  --color-on-success-container: #065F46;
+
+  --color-plum: #32102F;
+  --color-plum-hover: #4A2545;
+  --color-plum-soft: #F7DFF2;
+  --color-plum-tint: #EEDEE7;
+
+  --color-copper: #924A31;
+  --color-copper-soft: #FFDBD0;
+  --color-copper-dark: #74331C;
+
+  --color-olive: #23360A;
+  --color-olive-soft: #D2EBAE;
+
+  --color-linen: #FCF9F4;
+  --color-linen-low: #F6F3EE;
+  --color-linen-mid: #F0EDE8;
+  --color-linen-high: #EBE8E3;
+  --color-ink: #1C1C19;
+  --color-ink-muted: #4E444B;
+  --color-hairline: #D1C3CB;
+  --color-outline: #80747B;
+
+  /* Typography */
+  --font-display: "Fraunces", Georgia, "Noto Sans Devanagari", "Noto Sans Kannada", serif;
+  --font-sans: "Geologica", "Noto Sans Devanagari", "Noto Sans Kannada", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-sans);
+    background-color: #FCF9F4;
+    color: #1C1C19;
   }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .leaflet-container {
   z-index: 1;
-  font-family: inherit;
+  font-family: var(--font-sans);
 }
