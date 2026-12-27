@@ -1,7 +1,12 @@
 import type { Response } from 'express';
 
 export interface RealtimeEvent {
-  type: 'ambulance_update' | 'hospital_alert' | 'appointment_update' | 'availability_update';
+  type:
+    | 'ambulance_update'
+    | 'ambulance_location'
+    | 'hospital_alert'
+    | 'appointment_update'
+    | 'availability_update';
   payload: unknown;
   timestamp: string;
 }

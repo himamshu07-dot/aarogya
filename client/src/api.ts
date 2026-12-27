@@ -117,6 +117,7 @@ export const api = {
     callerPhone?: string;
     redFlagReason?: string;
     destinationHospitalId?: string;
+    autoAssign?: boolean;
   }) =>
     request<{ request: AmbulanceRequest; emergencyNumbers: string[]; note: string }>(
       '/api/ambulance/requests',
@@ -135,10 +136,13 @@ export const api = {
     return request<{ requests: AmbulanceRequest[] }>(`/api/ambulance/requests?${q.toString()}`);
   },
   getAmbulances: () => request<{ ambulances: AmbulanceUnit[] }>('/api/ambulances'),
-  acceptAmbulanceRequest: (id: string, token: string) =>
+  acceptAmbulanceRequest: (id: string, token: string, ambulanceId?: string) =>
     request<{ request: AmbulanceRequest }>(
       `/api/ambulance/requests/${id}/accept`,
-      { method: 'POST' },
+      {
+        method: 'POST',
+        body: JSON.stringify(ambulanceId ? { ambulanceId } : {}),
+      },
       token,
     ),
   declineAmbulanceRequest: (id: string, token: string) =>
@@ -151,6 +155,12 @@ export const api = {
     request<{ request: AmbulanceRequest }>(
       `/api/ambulance/requests/${id}/status`,
       { method: 'POST', body: JSON.stringify({ status }) },
+      token,
+    ),
+  freeAmbulanceRequest: (id: string, token: string) =>
+    request<{ request: AmbulanceRequest }>(
+      `/api/ambulance/requests/${id}/free`,
+      { method: 'POST' },
       token,
     ),
   cancelAmbulanceRequest: (id: string) =>

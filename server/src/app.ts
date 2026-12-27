@@ -84,6 +84,7 @@ const emergencyRequestBodySchema = z.object({
   callerPhone: z.string().trim().max(25).optional(),
   redFlagReason: z.string().trim().max(300).optional(),
   destinationHospitalId: z.string().optional(),
+  autoAssign: z.boolean().optional(),
 });
 
 export function createApp(
@@ -825,12 +826,44 @@ export function createApp(
         hasParamedic: a.has_paramedic,
         ambulanceType: a.ambulance_type,
         baseArea: a.base_area,
-        lat: a.lat,
-        lng: a.lng,
+        lat: Number(a.lat),
+        lng: Number(a.lng),
         status: a.status,
       })),
     });
   });
+
+  // Live GPS location update endpoint for onboard ambulance GPS units
+  app.post(
+    '/api/ambulances/:id/location',
+    requireRole('ambulance_operator', 'hospital_admin'),
+    async (req, res) => {
+      const parsed = z
+        .object({
+          lat: z.number().min(-90).max(90),
+          lng: z.number().min(-180).max(180),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Valid lat and lng coordinates are required.' });
+        return;
+      }
+      const updated = await db.query<{ id: string }>(
+        `UPDATE ambulances SET lat = $2, lng = $3, updated_at = NOW() WHERE id = $1 RETURNING id`,
+        [String(req.params.id), parsed.data.lat, parsed.data.lng],
+      );
+      if (updated.rows.length === 0) {
+        res.status(404).json({ error: 'Ambulance not found.' });
+        return;
+      }
+      eventBus.emit('ambulance_location', {
+        ambulanceId: String(req.params.id),
+        lat: parsed.data.lat,
+        lng: parsed.data.lng,
+      });
+      res.json({ ok: true, id: req.params.id, lat: parsed.data.lat, lng: parsed.data.lng });
+    },
+  );
 
   // Never requires login, questionnaire, or payment!
   app.post('/api/ambulance/requests', async (req, res) => {
@@ -877,7 +910,7 @@ export function createApp(
 
   app.post(
     '/api/ambulance/requests/:id/accept',
-    requireRole('ambulance_operator'),
+    requireRole('ambulance_operator', 'hospital_admin'),
     async (req: AuthenticatedRequest, res) => {
       const ambulanceId = req.user?.ambulanceId || (req.body?.ambulanceId as string | undefined);
       if (!ambulanceId) {
@@ -895,7 +928,7 @@ export function createApp(
 
   app.post(
     '/api/ambulance/requests/:id/decline',
-    requireRole('ambulance_operator'),
+    requireRole('ambulance_operator', 'hospital_admin'),
     async (req: AuthenticatedRequest, res) => {
       const ambulanceId = req.user?.ambulanceId || (req.body?.ambulanceId as string | undefined);
       if (!ambulanceId) {
@@ -913,7 +946,7 @@ export function createApp(
 
   app.post(
     '/api/ambulance/requests/:id/status',
-    requireRole('ambulance_operator'),
+    requireRole('ambulance_operator', 'hospital_admin'),
     async (req: AuthenticatedRequest, res) => {
       const parsed = z
         .object({
@@ -927,8 +960,21 @@ export function createApp(
       const result = await dispatchService.updateStatus(
         String(req.params.id),
         parsed.data.status as AmbulanceRequestStatus,
-        req.user?.ambulanceId || undefined,
+        req.user?.role === 'ambulance_operator' ? req.user?.ambulanceId || undefined : undefined,
       );
+      if (!result.ok) {
+        res.status(result.code).json({ error: result.error });
+        return;
+      }
+      res.json({ request: result.request });
+    },
+  );
+
+  app.post(
+    '/api/ambulance/requests/:id/free',
+    requireRole('hospital_admin', 'ambulance_operator'),
+    async (req, res) => {
+      const result = await dispatchService.freeAmbulanceRequest(String(req.params.id));
       if (!result.ok) {
         res.status(result.code).json({ error: result.error });
         return;

@@ -45,7 +45,10 @@ export interface AmbulanceRequestView {
     phone: string;
     hasParamedic: boolean;
     ambulanceType: string;
+    lat: number;
+    lng: number;
     distanceKm: number;
+    etaMinutes: number;
   } | null;
   offeredAmbulance: {
     id: string;
@@ -54,6 +57,8 @@ export interface AmbulanceRequestView {
     driverName: string;
     hasParamedic: boolean;
     ambulanceType: string;
+    lat: number;
+    lng: number;
     distanceKm: number;
   } | null;
   destinationHospital: {
@@ -61,12 +66,65 @@ export interface AmbulanceRequestView {
     name: string;
     area: string;
     phone: string;
+    lat: number;
+    lng: number;
     distanceKm: number;
   } | null;
+  /** Real road route coordinates ([lat, lng][]) from ambulance's current GPS to active target */
+  routeCoordinates: [number, number][];
+}
+
+interface CachedRoadRoute {
+  phase: 'to_house' | 'to_hospital';
+  points: [number, number][];
+  index: number;
+}
+
+/**
+ * Fetches a real driving route along streets from OSRM.
+ * Returns array of [lat, lng] points following real roads.
+ */
+async function fetchRoadRoute(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number,
+): Promise<[number, number][]> {
+  // Skip external network calls during Vitest unit tests
+  if (process.env.VITEST) {
+    return [
+      [fromLat, fromLng],
+      [toLat, toLng],
+    ];
+  }
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`OSRM ${res.status}`);
+    const data = (await res.json()) as {
+      routes?: { geometry?: { coordinates?: [number, number][] } }[];
+    };
+    const coords = data.routes?.[0]?.geometry?.coordinates;
+    if (coords && coords.length >= 2) {
+      // GeoJSON is [lng, lat] -> convert to [lat, lng]
+      return coords.map(([lng, lat]) => [Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+    }
+  } catch {
+    // Fallback below if offline
+  }
+  return [
+    [fromLat, fromLng],
+    [toLat, toLng],
+  ];
 }
 
 export class AmbulanceDispatchService {
   private timers = new Map<string, NodeJS.Timeout>();
+  private gpsIntervals = new Map<string, NodeJS.Timeout>();
+  private roadRoutes = new Map<string, CachedRoadRoute>();
 
   constructor(
     private db: Database,
@@ -78,6 +136,168 @@ export class AmbulanceDispatchService {
       clearTimeout(t);
     }
     this.timers.clear();
+    for (const g of this.gpsIntervals.values()) {
+      clearInterval(g);
+    }
+    this.gpsIntervals.clear();
+    this.roadRoutes.clear();
+  }
+
+  private clearGpsLoop(requestId: string): void {
+    const existing = this.gpsIntervals.get(requestId);
+    if (existing) {
+      clearInterval(existing);
+      this.gpsIntervals.delete(requestId);
+    }
+  }
+
+  private startGpsSimulation(requestId: string): void {
+    this.clearGpsLoop(requestId);
+    // Prime the road route immediately so the first render already has real road geometry
+    void this.ensureRoadRoute(requestId).catch(() => {});
+    const interval = setInterval(() => {
+      void this.stepAmbulanceGps(requestId).catch(() => {});
+    }, 2000);
+    interval.unref?.();
+    this.gpsIntervals.set(requestId, interval);
+  }
+
+  private async ensureRoadRoute(requestId: string): Promise<CachedRoadRoute | null> {
+    const req = await this.getRequestById(requestId);
+    if (!req || !req.ambulance) return null;
+
+    const phase: 'to_house' | 'to_hospital' =
+      req.status === 'picked_up' && req.destinationHospital ? 'to_hospital' : 'to_house';
+
+    const existing = this.roadRoutes.get(requestId);
+    if (existing && existing.phase === phase && existing.points.length >= 2) {
+      return existing;
+    }
+
+    const targetLat = phase === 'to_hospital' ? req.destinationHospital!.lat : req.pickupLat;
+    const targetLng = phase === 'to_hospital' ? req.destinationHospital!.lng : req.pickupLng;
+
+    const points = await fetchRoadRoute(req.ambulance.lat, req.ambulance.lng, targetLat, targetLng);
+    const cached: CachedRoadRoute = { phase, points, index: 0 };
+    this.roadRoutes.set(requestId, cached);
+
+    // Emit update immediately so map shows the real road polyline right away
+    const updatedView = await this.getRequestById(requestId);
+    if (updatedView) {
+      eventBus.emit('ambulance_update', updatedView);
+    }
+    return cached;
+  }
+
+  private async stepAmbulanceGps(requestId: string): Promise<void> {
+    const req = await this.getRequestById(requestId);
+    if (
+      !req ||
+      !req.ambulance ||
+      req.status === 'arrived' ||
+      req.status === 'cancelled' ||
+      req.status === 'requested'
+    ) {
+      this.clearGpsLoop(requestId);
+      this.roadRoutes.delete(requestId);
+      return;
+    }
+
+    const route = await this.ensureRoadRoute(requestId);
+    if (!route || route.points.length < 2) return;
+
+    // Advance along real road polyline vertices smoothly (about ~18-24 ticks per trip)
+    const stepSize = Math.max(1, Math.ceil(route.points.length / 22));
+    const nextIdx = Math.min(route.points.length - 1, route.index + stepSize);
+    route.index = nextIdx;
+    const [nextLat, nextLng] = route.points[nextIdx];
+
+    await this.db.query(
+      `UPDATE ambulances SET lat = $2, lng = $3, updated_at = NOW() WHERE id = $1`,
+      [req.ambulance.id, nextLat, nextLng],
+    );
+
+    const reachedEnd = nextIdx >= route.points.length - 1;
+
+    // As soon as ambulance reaches the patient's house along real roads,
+    // automatically switch to picked_up and fetch the real road route back to the hospital!
+    if (route.phase === 'to_house' && reachedEnd) {
+      await this.db.query(
+        `UPDATE ambulance_requests SET status = 'picked_up', updated_at = NOW() WHERE id = $1 AND status IN ('accepted', 'on_the_way')`,
+        [requestId],
+      );
+      this.roadRoutes.delete(requestId);
+      await this.ensureRoadRoute(requestId);
+    }
+
+    // As soon as ambulance reaches the hospital along real roads with the patient,
+    // automatically mark arrived and FREE the ambulance for the next allocation!
+    if (route.phase === 'to_hospital' && reachedEnd) {
+      await this.db.query(
+        `UPDATE ambulance_requests SET status = 'arrived', updated_at = NOW() WHERE id = $1`,
+        [requestId],
+      );
+      await this.db.query(
+        `UPDATE ambulances SET status = 'available', updated_at = NOW() WHERE id = $1`,
+        [req.ambulance.id],
+      );
+      this.clearGpsLoop(requestId);
+      this.roadRoutes.delete(requestId);
+    }
+
+    const updatedView = await this.getRequestById(requestId);
+    if (updatedView) {
+      eventBus.emit('ambulance_location', {
+        ambulanceId: req.ambulance.id,
+        lat: nextLat,
+        lng: nextLng,
+        requestId,
+      });
+      eventBus.emit('ambulance_update', updatedView);
+      if (route.phase === 'to_hospital' && reachedEnd) {
+        eventBus.emit('hospital_alert', updatedView);
+      }
+    }
+  }
+
+  async resumeActiveGpsLoops(): Promise<void> {
+    const active = await this.db.query<{ id: string }>(
+      `SELECT id FROM ambulance_requests WHERE status IN ('accepted', 'on_the_way', 'picked_up') AND ambulance_id IS NOT NULL`,
+    );
+    for (const row of active.rows) {
+      this.startGpsSimulation(row.id);
+    }
+  }
+
+  async freeAmbulanceRequest(
+    requestId: string,
+  ): Promise<{ ok: true; request: AmbulanceRequestView } | { ok: false; code: number; error: string }> {
+    const existing = await this.db.query<{ status: AmbulanceRequestStatus; ambulance_id: string | null }>(
+      `SELECT status, ambulance_id FROM ambulance_requests WHERE id = $1`,
+      [requestId],
+    );
+    const row = existing.rows[0];
+    if (!row) {
+      return { ok: false, code: 404, error: 'Ambulance request not found.' };
+    }
+    this.clearTimer(requestId);
+    this.clearGpsLoop(requestId);
+    this.roadRoutes.delete(requestId);
+
+    await this.db.query(
+      `UPDATE ambulance_requests SET status = 'arrived', updated_at = NOW() WHERE id = $1`,
+      [requestId],
+    );
+    if (row.ambulance_id) {
+      await this.db.query(
+        `UPDATE ambulances SET status = 'available', updated_at = NOW() WHERE id = $1`,
+        [row.ambulance_id],
+      );
+    }
+    const view = (await this.getRequestById(requestId))!;
+    eventBus.emit('ambulance_update', view);
+    eventBus.emit('hospital_alert', view);
+    return { ok: true, request: view };
   }
 
   private clearTimer(requestId: string): void {
@@ -193,6 +413,7 @@ export class AmbulanceDispatchService {
       }>(`SELECT * FROM ambulances WHERE id = $1`, [row.ambulance_id]);
       if (aRes.rows[0]) {
         const a = aRes.rows[0];
+        const dist = haversineKm(pickupLat, pickupLng, a.lat, a.lng);
         ambulance = {
           id: a.id,
           vehicleNumber: a.vehicle_number,
@@ -201,7 +422,10 @@ export class AmbulanceDispatchService {
           phone: a.phone,
           hasParamedic: a.has_paramedic,
           ambulanceType: a.ambulance_type,
-          distanceKm: haversineKm(pickupLat, pickupLng, a.lat, a.lng),
+          lat: Number(a.lat),
+          lng: Number(a.lng),
+          distanceKm: dist,
+          etaMinutes: Math.max(1, Math.round((dist / 28) * 60)),
         };
       }
     }
@@ -227,6 +451,8 @@ export class AmbulanceDispatchService {
           driverName: a.driver_name,
           hasParamedic: a.has_paramedic,
           ambulanceType: a.ambulance_type,
+          lat: Number(a.lat),
+          lng: Number(a.lng),
           distanceKm: haversineKm(pickupLat, pickupLng, a.lat, a.lng),
         };
       }
@@ -251,10 +477,18 @@ export class AmbulanceDispatchService {
           name: h.name,
           area: h.area,
           phone: h.phone,
+          lat: Number(h.lat),
+          lng: Number(h.lng),
           distanceKm: haversineKm(pickupLat, pickupLng, h.lat, h.lng),
         };
       }
     }
+
+    const cachedRoute = this.roadRoutes.get(String(row.id));
+    const routeCoordinates: [number, number][] =
+      cachedRoute && cachedRoute.points.length >= 2
+        ? cachedRoute.points.slice(cachedRoute.index)
+        : [];
 
     return {
       id: String(row.id),
@@ -275,6 +509,7 @@ export class AmbulanceDispatchService {
       ambulance,
       offeredAmbulance,
       destinationHospital,
+      routeCoordinates,
     };
   }
 
@@ -295,6 +530,7 @@ export class AmbulanceDispatchService {
     callerPhone?: string;
     redFlagReason?: string;
     destinationHospitalId?: string;
+    autoAssign?: boolean;
   }): Promise<AmbulanceRequestView> {
     const id = `amb-req-${crypto.randomBytes(4).toString('hex')}`;
     const destinationHospitalId =
@@ -307,30 +543,40 @@ export class AmbulanceDispatchService {
       [],
     );
 
-    const offerExpiresAt = firstAmbulanceId
-      ? new Date(Date.now() + this.timeoutMs).toISOString()
-      : null;
+    const immediateAssign = Boolean(input.autoAssign && firstAmbulanceId);
+    const offerExpiresAt =
+      !immediateAssign && firstAmbulanceId
+        ? new Date(Date.now() + this.timeoutMs).toISOString()
+        : null;
 
     await this.db.query(
       `INSERT INTO ambulance_requests
-       (id, offered_to_ambulance_id, destination_hospital_id, caller_name, caller_phone,
+       (id, ambulance_id, offered_to_ambulance_id, destination_hospital_id, caller_name, caller_phone,
         pickup_lat, pickup_lng, pickup_landmark, red_flag_reason, status, offer_expires_at, hospital_alerted)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested',$10,TRUE)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,TRUE)`,
       [
         id,
-        firstAmbulanceId,
+        immediateAssign ? firstAmbulanceId : null,
+        immediateAssign ? null : firstAmbulanceId,
         destinationHospitalId,
         input.callerName?.trim() || null,
         input.callerPhone?.trim() || null,
         input.pickupLat,
         input.pickupLng,
-        input.pickupLandmark.trim() || 'Pinned GPS location',
-        input.redFlagReason?.trim() || 'One-tap Emergency SOS',
+        input.pickupLandmark.trim() || 'Live GPS Location',
+        input.redFlagReason?.trim() || 'Emergency Ambulance Confirmed',
+        immediateAssign ? 'on_the_way' : 'requested',
         offerExpiresAt,
       ],
     );
 
-    if (firstAmbulanceId) {
+    if (immediateAssign && firstAmbulanceId) {
+      await this.db.query(
+        `UPDATE ambulances SET status = 'busy', updated_at = NOW() WHERE id = $1`,
+        [firstAmbulanceId],
+      );
+      this.startGpsSimulation(id);
+    } else if (firstAmbulanceId) {
       this.scheduleEscalation(id);
     }
 
@@ -440,6 +686,7 @@ export class AmbulanceDispatchService {
       );
 
       this.clearTimer(requestId);
+      this.startGpsSimulation(requestId);
       const view = (await this.getRequestById(requestId))!;
       eventBus.emit('ambulance_update', view);
       eventBus.emit('hospital_alert', view);
@@ -508,8 +755,13 @@ export class AmbulanceDispatchService {
       [requestId, nextStatus],
     );
 
+    if (nextStatus === 'on_the_way' || nextStatus === 'picked_up') {
+      this.startGpsSimulation(requestId);
+    }
+
     if (nextStatus === 'arrived' || nextStatus === 'cancelled') {
       this.clearTimer(requestId);
+      this.clearGpsLoop(requestId);
       if (row.ambulance_id) {
         await this.db.query(
           `UPDATE ambulances SET status = 'available', updated_at = NOW() WHERE id = $1`,

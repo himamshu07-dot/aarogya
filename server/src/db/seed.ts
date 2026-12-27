@@ -72,6 +72,7 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
         'doc-manipal-cardio',
       ],
     );
+    await seedDemoActiveAmbulances(db);
     return;
   }
 
@@ -328,6 +329,40 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
       encrypted_medical_alerts: null,
     },
     {
+      id: 'user-doc-manipal-neuro',
+      name: 'Dr. Vikram Deshmukh · Neurology',
+      email: 'neuro@manipal.smartcare.in',
+      phone: '+91-80-2502-4456',
+      role: 'doctor',
+      hospital_id: 'hosp-manipal',
+      ambulance_id: null,
+      doctor_id: 'doc-manipal-neuro',
+      saved_landmark: null,
+      saved_lat: null,
+      saved_lng: null,
+      emergency_contact_name: null,
+      emergency_contact_phone: null,
+      blood_group: null,
+      encrypted_medical_alerts: null,
+    },
+    {
+      id: 'user-doc-stjohns-gen',
+      name: 'Dr. Priya Subramanian · General Medicine',
+      email: 'doctor@stjohns.smartcare.in',
+      phone: '+91-80-2206-5011',
+      role: 'doctor',
+      hospital_id: 'hosp-stjohns',
+      ambulance_id: null,
+      doctor_id: 'doc-stjohns-gen',
+      saved_landmark: null,
+      saved_lat: null,
+      saved_lng: null,
+      emergency_contact_name: null,
+      emergency_contact_phone: null,
+      blood_group: null,
+      encrypted_medical_alerts: null,
+    },
+    {
       id: 'user-hosp-manipal',
       name: 'Manipal Front Desk',
       email: 'hospital@manipal.smartcare.in',
@@ -407,41 +442,381 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
     );
   }
 
-  // Seed 2 existing bookings so slot availability clearly shows booked vs open slots
-  const slot1Start = upcomingSlotIso(1, 0);
-  const slot1End = new Date(new Date(slot1Start).getTime() + 30 * 60_000).toISOString();
-  const slot2Start = upcomingSlotIso(2, 30);
-  const slot2End = new Date(new Date(slot2Start).getTime() + 30 * 60_000).toISOString();
+  // Seed existing bookings so Doctor & Hospital Admin portals show a rich ordered schedule
+  const seededAppointments: {
+    id: string;
+    doctorId: string;
+    hospitalId: string;
+    name: string;
+    phone: string;
+    note: string;
+    hoursFromNow: number;
+    minuteMark: 0 | 30;
+    status: 'confirmed' | 'completed';
+  }[] = [
+    // Dr. Ananya Rao (Cardiology — Manipal) — 10 ordered patients across the day
+    {
+      id: 'appt-seed-c0',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Venkatesh Murthy',
+      phone: '+91-98450-10112',
+      note: 'Post-stent 3-month checkup — ECG normal, advised walking',
+      hoursFromNow: 0,
+      minuteMark: 0,
+      status: 'completed',
+    },
+    {
+      id: 'appt-seed-c1',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Nandini Deshpande',
+      phone: '+91-98450-31012',
+      note: 'Annual lipid profile & ECG checkup — BP stable',
+      hoursFromNow: 0,
+      minuteMark: 30,
+      status: 'completed',
+    },
+    {
+      id: 'appt-seed-1',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Raghavendra M.',
+      phone: '+91-98451-33445',
+      note: 'Routine follow-up after mild palpitations',
+      hoursFromNow: 1,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-c2',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Arvind Krishnan',
+      phone: '+91-99001-44321',
+      note: 'Intermittent heart racing after coffee, requesting Holter review',
+      hoursFromNow: 1,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-3',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Meenakshi Iyer',
+      phone: '+91-98450-22119',
+      note: 'Elevated blood pressure readings (150/95) over the past 3 days',
+      hoursFromNow: 2,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-c4',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Karthik Subramanya',
+      phone: '+91-98801-67432',
+      note: 'Mild ankle swelling and fatigue on climbing stairs',
+      hoursFromNow: 2,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-4',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Siddharth Rao',
+      phone: '+91-99002-77441',
+      note: 'Shortness of breath during brisk walking, ECG review',
+      hoursFromNow: 3,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-c5',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Sunita Kulkarni',
+      phone: '+91-97410-92345',
+      note: 'Treadmill stress test (TMT) report evaluation',
+      hoursFromNow: 3,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-c3',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Bhavana Shetty',
+      phone: '+91-98860-55912',
+      note: 'Post-angioplasty 6-month medication adjustment',
+      hoursFromNow: 4,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-c6',
+      doctorId: 'doc-manipal-cardio',
+      hospitalId: 'hosp-manipal',
+      name: 'Rajeshwari Menon',
+      phone: '+91-99015-88210',
+      note: 'High cholesterol (LDL 178) & family history of cardiac disease',
+      hoursFromNow: 4,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    // Dr. Vikram Deshmukh (Neurology — Manipal) — 6 ordered patients
+    {
+      id: 'appt-seed-n0',
+      doctorId: 'doc-manipal-neuro',
+      hospitalId: 'hosp-manipal',
+      name: 'Anand Joshi',
+      phone: '+91-98450-90123',
+      note: 'Follow-up for nerve conduction study — improving',
+      hoursFromNow: 0,
+      minuteMark: 30,
+      status: 'completed',
+    },
+    {
+      id: 'appt-seed-n1',
+      doctorId: 'doc-manipal-neuro',
+      hospitalId: 'hosp-manipal',
+      name: 'Harsha Vardhan',
+      phone: '+91-98452-11820',
+      note: 'Recurring migraine with visual aura for 1 week',
+      hoursFromNow: 1,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-n4',
+      doctorId: 'doc-manipal-neuro',
+      hospitalId: 'hosp-manipal',
+      name: 'Rekha Bhat',
+      phone: '+91-98802-44519',
+      note: 'Vertigo episodes when turning head in the morning',
+      hoursFromNow: 1,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-n2',
+      doctorId: 'doc-manipal-neuro',
+      hospitalId: 'hosp-manipal',
+      name: 'Shruti Hegde',
+      phone: '+91-97401-66213',
+      note: 'Dizziness and tingling in right hand since 3 days',
+      hoursFromNow: 2,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-n5',
+      doctorId: 'doc-manipal-neuro',
+      hospitalId: 'hosp-manipal',
+      name: 'Gopalakrishna N.',
+      phone: '+91-99004-31209',
+      note: 'Essential tremor follow-up and dosage check',
+      hoursFromNow: 2,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-n3',
+      doctorId: 'doc-manipal-neuro',
+      hospitalId: 'hosp-manipal',
+      name: 'Prashanth Kumar',
+      phone: '+91-99008-99412',
+      note: 'Sleep disruption and tension headaches',
+      hoursFromNow: 3,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    // Dr. Meera Krishnan (General Medicine — Manipal)
+    {
+      id: 'appt-seed-5',
+      doctorId: 'doc-manipal-gen',
+      hospitalId: 'hosp-manipal',
+      name: 'Deepak Kulkarni',
+      phone: '+91-97400-88321',
+      note: 'Persistent fever and throat irritation for 2 days',
+      hoursFromNow: 1,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    // Dr. Priya Subramanian (General Medicine — St. John's) — 6 ordered patients
+    {
+      id: 'appt-seed-s0',
+      doctorId: 'doc-stjohns-gen',
+      hospitalId: 'hosp-stjohns',
+      name: 'Savitri Bai',
+      phone: '+91-98451-20091',
+      note: 'Quarterly HbA1c diabetes review — well controlled',
+      hoursFromNow: 0,
+      minuteMark: 30,
+      status: 'completed',
+    },
+    {
+      id: 'appt-seed-s1',
+      doctorId: 'doc-stjohns-gen',
+      hospitalId: 'hosp-stjohns',
+      name: 'Nikhil Gowda',
+      phone: '+91-99011-77812',
+      note: 'Stomach cramps and mild dehydration since last night',
+      hoursFromNow: 1,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-s2',
+      doctorId: 'doc-stjohns-gen',
+      hospitalId: 'hosp-stjohns',
+      name: 'Mohan Das',
+      phone: '+91-98450-71234',
+      note: 'Seasonal viral cough and body ache',
+      hoursFromNow: 1,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-s4',
+      doctorId: 'doc-stjohns-gen',
+      hospitalId: 'hosp-stjohns',
+      name: 'Pooja Sharma',
+      phone: '+91-97419-61200',
+      note: 'Persistent fatigue and vitamin D / B12 report review',
+      hoursFromNow: 2,
+      minuteMark: 0,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-2',
+      doctorId: 'doc-stjohns-gen',
+      hospitalId: 'hosp-stjohns',
+      name: 'Lakshmi Devi',
+      phone: '+91-98452-66778',
+      note: '3-day low fever and fatigue',
+      hoursFromNow: 2,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+    {
+      id: 'appt-seed-s3',
+      doctorId: 'doc-stjohns-gen',
+      hospitalId: 'hosp-stjohns',
+      name: 'Divya Nair',
+      phone: '+91-98861-23098',
+      note: 'Thyroid panel review and routine wellness consultation',
+      hoursFromNow: 3,
+      minuteMark: 30,
+      status: 'confirmed',
+    },
+  ];
 
-  await db.query(
-    `INSERT INTO appointments
-     (id, doctor_id, hospital_id, patient_name, patient_phone, encrypted_notes, consent_given_at, slot_start, slot_end, status)
-     VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7,$8,'confirmed')`,
-    [
-      'appt-seed-1',
-      'doc-manipal-cardio',
-      'hosp-manipal',
-      'Raghavendra M.',
-      '+91-98451-33445',
-      encryptHealthData('Routine follow-up after mild palpitations'),
-      slot1Start,
-      slot1End,
-    ],
-  );
+  for (const a of seededAppointments) {
+    const start = upcomingSlotIso(a.hoursFromNow, a.minuteMark);
+    const end = new Date(new Date(start).getTime() + 30 * 60_000).toISOString();
+    await db.query(
+      `INSERT INTO appointments
+       (id, doctor_id, hospital_id, patient_name, patient_phone, encrypted_notes, consent_given_at, slot_start, slot_end, status)
+       VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7,$8,$9)`,
+      [
+        a.id,
+        a.doctorId,
+        a.hospitalId,
+        a.name,
+        a.phone,
+        encryptHealthData(a.note),
+        start,
+        end,
+        a.status,
+      ],
+    );
+  }
 
-  await db.query(
-    `INSERT INTO appointments
-     (id, doctor_id, hospital_id, patient_name, patient_phone, encrypted_notes, consent_given_at, slot_start, slot_end, status)
-     VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7,$8,'confirmed')`,
-    [
-      'appt-seed-2',
-      'doc-stjohns-gen',
-      'hosp-stjohns',
-      'Lakshmi Devi',
-      '+91-98452-66778',
-      encryptHealthData('3-day low fever and fatigue'),
-      slot2Start,
-      slot2End,
-    ],
+  await seedDemoActiveAmbulances(db);
+}
+
+async function seedDemoActiveAmbulances(db: Database): Promise<void> {
+  // Keep all ambulances free in Vitest unit tests so dispatch/escalation tests stay deterministic
+  if (process.env.VITEST) return;
+
+  // Only seed demo active dispatches if there are no ambulance requests at all yet
+  const reqCount = await db.query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM ambulance_requests`,
   );
+  if (Number(reqCount.rows[0]?.count || 0) > 0) return;
+
+  // Keep ONLY 1 ambulance FREE (#1081 / amb-1) so admin can see 1 Free and allocate it to incoming SOS!
+  // Seed 3 active going ambulances: #2045 (heading to house), #8832 (heading to house), #4410 (returning to hospital).
+  const demoRequests = [
+    {
+      id: 'amb-req-demo-1',
+      ambulanceId: 'amb-3',
+      ambLat: 12.9279,
+      ambLng: 77.5937,
+      hospitalId: 'hosp-manipal',
+      callerName: 'Suresh Verma',
+      callerPhone: '+91-98451-77001',
+      pickupLat: 12.9352,
+      pickupLng: 77.6245,
+      pickupLandmark: 'House #14, 4th Block Koramangala',
+      reason: 'Severe chest pain',
+      status: 'on_the_way',
+    },
+    {
+      id: 'amb-req-demo-2',
+      ambulanceId: 'amb-4',
+      ambLat: 12.9365,
+      ambLng: 77.6742,
+      hospitalId: 'hosp-manipal',
+      callerName: 'Anjali Menon',
+      callerPhone: '+91-98451-77002',
+      pickupLat: 12.9296,
+      pickupLng: 77.6845,
+      pickupLandmark: 'House #28, Bellandur Gate',
+      reason: 'Acute breathing difficulty',
+      status: 'picked_up',
+    },
+    {
+      id: 'amb-req-demo-3',
+      ambulanceId: 'amb-2',
+      ambLat: 12.9784,
+      ambLng: 77.6408,
+      hospitalId: 'hosp-manipal',
+      callerName: 'Ramesh Gowda',
+      callerPhone: '+91-98451-77003',
+      pickupLat: 12.9611,
+      pickupLng: 77.6387,
+      pickupLandmark: 'House #9, Domlur 2nd Stage',
+      reason: 'Severe head injury after fall',
+      status: 'on_the_way',
+    },
+  ];
+
+  for (const r of demoRequests) {
+    await db.query(
+      `UPDATE ambulances SET status = 'busy', lat = $2, lng = $3, updated_at = NOW() WHERE id = $1`,
+      [r.ambulanceId, r.ambLat, r.ambLng],
+    );
+    await db.query(
+      `INSERT INTO ambulance_requests
+       (id, ambulance_id, destination_hospital_id, caller_name, caller_phone,
+        pickup_lat, pickup_lng, pickup_landmark, red_flag_reason, status, hospital_alerted, hospital_acknowledged)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE,TRUE)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        r.id,
+        r.ambulanceId,
+        r.hospitalId,
+        r.callerName,
+        r.callerPhone,
+        r.pickupLat,
+        r.pickupLng,
+        r.pickupLandmark,
+        r.reason,
+        r.status,
+      ],
+    );
+  }
 }

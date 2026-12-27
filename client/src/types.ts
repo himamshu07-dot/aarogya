@@ -160,7 +160,10 @@ export interface AmbulanceRequest {
     phone: string;
     hasParamedic: boolean;
     ambulanceType: string;
+    lat: number;
+    lng: number;
     distanceKm: number;
+    etaMinutes: number;
   } | null;
   offeredAmbulance: {
     id: string;
@@ -169,6 +172,8 @@ export interface AmbulanceRequest {
     driverName: string;
     hasParamedic: boolean;
     ambulanceType: string;
+    lat: number;
+    lng: number;
     distanceKm: number;
   } | null;
   destinationHospital: {
@@ -176,8 +181,11 @@ export interface AmbulanceRequest {
     name: string;
     area: string;
     phone: string;
+    lat: number;
+    lng: number;
     distanceKm: number;
   } | null;
+  routeCoordinates?: [number, number][];
 }
 
 export interface AmbulanceUnit {

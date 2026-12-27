@@ -9,6 +9,7 @@ async function main() {
   const { app, dispatchService } = createApp(db, {
     escalationTimeoutMs: config.escalationTimeoutMs,
   });
+  await dispatchService.resumeActiveGpsLoops();
 
   const server = app.listen(config.port, '127.0.0.1', () => {
     console.log(`SmartCare AI API running at http://127.0.0.1:${config.port}`);
