@@ -72,7 +72,7 @@ export function AmbulanceTrackerMap({
 
   // If server hasn't sent real road coordinates yet, fetch real road polyline from OSRM directly
   useEffect(() => {
-    const amb = trackedRequest?.ambulance;
+    const amb = trackedRequest?.ambulance || trackedRequest?.offeredAmbulance;
     if (!trackedRequest || !amb) {
       setClientRoadCoords([]);
       return;
@@ -106,6 +106,7 @@ export function AmbulanceTrackerMap({
     trackedRequest?.id,
     trackedRequest?.status,
     trackedRequest?.ambulance?.id,
+    trackedRequest?.offeredAmbulance?.id,
     trackedRequest?.routeCoordinates?.length,
   ]);
 
@@ -163,7 +164,7 @@ export function AmbulanceTrackerMap({
 
     if (trackedRequest) {
       const returningToHospital = trackedRequest.status === 'picked_up';
-      const amb = trackedRequest.ambulance;
+      const amb = trackedRequest.ambulance || trackedRequest.offeredAmbulance;
       const hosp = trackedRequest.destinationHospital;
       const boundsPoints: [number, number][] = [];
 
@@ -283,11 +284,12 @@ export function AmbulanceTrackerMap({
   }, [trackedRequest, previewPatientLocation, clientRoadCoords]);
 
   const returningToHospital = trackedRequest?.status === 'picked_up';
+  const activeAmb = trackedRequest?.ambulance || trackedRequest?.offeredAmbulance;
   const googleMapsUrl =
-    trackedRequest?.ambulance
+    trackedRequest && activeAmb
       ? returningToHospital && trackedRequest.destinationHospital
-        ? `https://www.google.com/maps/dir/?api=1&origin=${trackedRequest.ambulance.lat},${trackedRequest.ambulance.lng}&destination=${trackedRequest.destinationHospital.lat},${trackedRequest.destinationHospital.lng}&travelmode=driving`
-        : `https://www.google.com/maps/dir/?api=1&origin=${trackedRequest.ambulance.lat},${trackedRequest.ambulance.lng}&destination=${trackedRequest.pickupLat},${trackedRequest.pickupLng}&travelmode=driving`
+        ? `https://www.google.com/maps/dir/?api=1&origin=${activeAmb.lat},${activeAmb.lng}&destination=${trackedRequest.destinationHospital.lat},${trackedRequest.destinationHospital.lng}&travelmode=driving`
+        : `https://www.google.com/maps/dir/?api=1&origin=${activeAmb.lat},${activeAmb.lng}&destination=${trackedRequest.pickupLat},${trackedRequest.pickupLng}&travelmode=driving`
       : previewPatientLocation
         ? `https://www.google.com/maps?q=${previewPatientLocation.lat},${previewPatientLocation.lng}`
         : `https://www.google.com/maps?q=${centerLat},${centerLng}`;

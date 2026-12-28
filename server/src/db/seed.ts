@@ -72,6 +72,21 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
         'doc-manipal-cardio',
       ],
     );
+    const existingDrivers = [
+      { id: 'user-amb-1', name: 'Ramesh Kumar (KA-01-AG-1081)', email: 'driver1@smartcare.in', phone: '+91-98450-10801', ambulanceId: 'amb-1' },
+      { id: 'user-amb-2', name: 'Manjunath S. (KA-03-EM-2045)', email: 'driver2@smartcare.in', phone: '+91-98450-10802', ambulanceId: 'amb-2' },
+      { id: 'user-amb-3', name: 'Imran Pasha (KA-05-AM-8832)', email: 'driver3@smartcare.in', phone: '+91-98450-10803', ambulanceId: 'amb-3' },
+      { id: 'user-amb-4', name: 'Venkatesh R. (KA-51-EM-4410)', email: 'driver4@smartcare.in', phone: '+91-98450-10804', ambulanceId: 'amb-4' },
+    ];
+    for (const drv of existingDrivers) {
+      await db.query(
+        `INSERT INTO users
+         (id, name, email, phone, role, password_hash, ambulance_id)
+         VALUES ($1,$2,$3,$4,'ambulance_operator',$5,$6)
+         ON CONFLICT (id) DO NOTHING`,
+        [drv.id, drv.name, drv.email, drv.phone, demoHashExisting, drv.ambulanceId],
+      );
+    }
     await seedDemoActiveAmbulances(db);
     return;
   }
@@ -418,6 +433,38 @@ export async function seedDatabase(db: Database, forceReset = false): Promise<vo
       role: 'ambulance_operator',
       hospital_id: null,
       ambulance_id: 'amb-2',
+      saved_landmark: null,
+      saved_lat: null,
+      saved_lng: null,
+      emergency_contact_name: null,
+      emergency_contact_phone: null,
+      blood_group: null,
+      encrypted_medical_alerts: null,
+    },
+    {
+      id: 'user-amb-3',
+      name: 'Imran Pasha (KA-05-AM-8832)',
+      email: 'driver3@smartcare.in',
+      phone: '+91-98450-10803',
+      role: 'ambulance_operator',
+      hospital_id: null,
+      ambulance_id: 'amb-3',
+      saved_landmark: null,
+      saved_lat: null,
+      saved_lng: null,
+      emergency_contact_name: null,
+      emergency_contact_phone: null,
+      blood_group: null,
+      encrypted_medical_alerts: null,
+    },
+    {
+      id: 'user-amb-4',
+      name: 'Venkatesh R. (KA-51-EM-4410)',
+      email: 'driver4@smartcare.in',
+      phone: '+91-98450-10804',
+      role: 'ambulance_operator',
+      hospital_id: null,
+      ambulance_id: 'amb-4',
       saved_landmark: null,
       saved_lat: null,
       saved_lng: null,

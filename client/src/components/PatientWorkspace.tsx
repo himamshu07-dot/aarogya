@@ -110,7 +110,18 @@ export function PatientWorkspace({
   const [emergencyDispatch, setEmergencyDispatch] = useState<AmbulanceRequest | null>(null);
   const [dispatchingSos, setDispatchingSos] = useState(false);
   const [cancellingSos, setCancellingSos] = useState(false);
+  const [pendingSosConfirm, setPendingSosConfirm] = useState<{
+    reason: string;
+    destinationHospitalId?: string;
+    hospitalName?: string;
+  } | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const hasActiveSos = Boolean(
+    emergencyDispatch &&
+      emergencyDispatch.status !== 'cancelled' &&
+      emergencyDispatch.status !== 'arrived',
+  );
 
   // Step 2: Suggested Hospitals (ONLY hospitals)
   const [hospitalFilter, setHospitalFilter] = useState<HospitalFilter>('suggested');
@@ -191,6 +202,25 @@ export function PatientWorkspace({
   useEffect(() => {
     detectDirectGps();
   }, [detectDirectGps]);
+
+  // Restore any existing active SOS for this patient so they cannot trigger duplicate SOS calls
+  useEffect(() => {
+    api
+      .listAmbulanceRequests({ activeOnly: true })
+      .then((res) => {
+        const mine = res.requests.find(
+          (r) =>
+            r.status !== 'cancelled' &&
+            r.status !== 'arrived' &&
+            ((user.phone && r.callerPhone === user.phone) ||
+              (user.name && r.callerName === user.name)),
+        );
+        if (mine) {
+          setEmergencyDispatch(mine);
+        }
+      })
+      .catch(() => {});
+  }, [user.name, user.phone]);
 
   // Keep slots & live single-ambulance tracking fresh on SSE refreshSignal
   useEffect(() => {
@@ -346,10 +376,25 @@ export function PatientWorkspace({
     setStep('doctors');
   };
 
+  const openSosConfirmation = (
+    reasonOverride?: string,
+    destinationHospitalId?: string,
+    hospitalName?: string,
+  ) => {
+    if (hasActiveSos || dispatchingSos) return;
+    setPendingSosConfirm({
+      reason:
+        reasonOverride || aiAnalysis?.redFlagReason || symptomText || 'One-Tap Patient SOS Request',
+      destinationHospitalId,
+      hospitalName,
+    });
+  };
+
   const handleRequestAmbulance = async (
     reasonOverride?: string,
     destinationHospitalId?: string,
   ) => {
+    if (hasActiveSos || dispatchingSos) return;
     setDispatchingSos(true);
     try {
       const res = await api.createAmbulanceRequest({
@@ -367,6 +412,7 @@ export function PatientWorkspace({
         autoAssign: false,
       });
       setEmergencyDispatch(res.request);
+      setPendingSosConfirm(null);
     } finally {
       setDispatchingSos(false);
     }
@@ -506,12 +552,20 @@ export function PatientWorkspace({
 
           <button
             type="button"
-            disabled={dispatchingSos}
-            onClick={() => void handleRequestAmbulance('Direct Patient SOS Emergency')}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B91C1C] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#991B1B] disabled:opacity-50"
+            disabled={dispatchingSos || hasActiveSos}
+            onClick={() => openSosConfirmation('Direct Patient SOS Emergency')}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold text-white shadow-xs transition ${
+              hasActiveSos
+                ? 'cursor-not-allowed bg-[#047857] opacity-90'
+                : 'cursor-pointer bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-50'
+            }`}
           >
             <Siren className="h-3.5 w-3.5" />
-            {dispatchingSos ? 'Sending SOS...' : 'SOS · Request Ambulance'}
+            {dispatchingSos
+              ? 'Sending SOS...'
+              : hasActiveSos
+                ? 'SOS Active · Ambulance Alerted'
+                : 'SOS · Request Ambulance'}
           </button>
         </div>
       </div>
@@ -798,14 +852,15 @@ export function PatientWorkspace({
                               <button
                                 key={h.id}
                                 type="button"
-                                disabled={dispatchingSos}
+                                disabled={dispatchingSos || hasActiveSos}
                                 onClick={() =>
-                                  void handleRequestAmbulance(
+                                  openSosConfirmation(
                                     aiAnalysis.redFlagReason || symptomText || 'High-Priority Emergency',
                                     h.id,
+                                    h.name,
                                   )
                                 }
-                                className="flex cursor-pointer flex-col justify-between rounded-xl border border-[#B91C1C]/40 bg-[#FCF9F4] p-3.5 text-left transition hover:border-[#B91C1C] hover:bg-[#FEE2E2]/40 disabled:opacity-50"
+                                className="flex cursor-pointer flex-col justify-between rounded-xl border border-[#B91C1C]/40 bg-[#FCF9F4] p-3.5 text-left transition hover:border-[#B91C1C] hover:bg-[#FEE2E2]/40 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 <div>
                                   <div className="flex items-center justify-between gap-2">
@@ -1378,6 +1433,85 @@ export function PatientWorkspace({
                 className="min-h-[44px] cursor-pointer rounded-xl bg-[#32102F] px-5 py-2 text-sm font-semibold text-white hover:bg-[#4A2545] disabled:opacity-50"
               >
                 {bookingBusy ? 'Booking...' : `Confirm (${selectedBooking.slot.label})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SOS Emergency Confirmation Modal (One-time SOS with explicit Confirm button) */}
+      {pendingSosConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1C19]/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border-2 border-[#B91C1C] bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FEE2E2] text-[#B91C1C]">
+                  <Siren className="h-6 w-6" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#B91C1C]">
+                    Confirm Emergency SOS
+                  </p>
+                  <h3 className="font-editorial text-xl font-semibold text-[#1C1C19]">
+                    Call an Ambulance Now?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={dispatchingSos}
+                onClick={() => setPendingSosConfirm(null)}
+                className="cursor-pointer rounded-lg p-1.5 text-[#4E444B] hover:bg-[#F0EDE8]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 rounded-xl border border-[#B91C1C]/25 bg-[#FCF9F4] p-4 text-xs text-[#1C1C19]">
+              <p>
+                <span className="font-semibold text-[#4E444B]">Emergency:</span>{' '}
+                <strong>{pendingSosConfirm.reason}</strong>
+              </p>
+              <p>
+                <span className="font-semibold text-[#4E444B]">Your Home / Pickup Location:</span>{' '}
+                <strong>{location.landmark}</strong>{' '}
+                <span className="font-mono text-[#4E444B]">
+                  ({location.lat.toFixed(5)}, {location.lng.toFixed(5)})
+                </span>
+              </p>
+              {pendingSosConfirm.hospitalName && (
+                <p>
+                  <span className="font-semibold text-[#4E444B]">Destination Hospital:</span>{' '}
+                  <strong>{pendingSosConfirm.hospitalName}</strong>
+                </p>
+              )}
+              <p className="pt-1 text-[11px] leading-relaxed text-[#7F1D1D]">
+                Once confirmed, all ambulance drivers will be notified immediately with an emergency alarm and your home location. You can only send one active SOS request at a time.
+              </p>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={dispatchingSos}
+                onClick={() => setPendingSosConfirm(null)}
+                className="cursor-pointer rounded-xl border border-[#D1C3CB] bg-white px-4 py-2.5 text-sm font-semibold text-[#4E444B] hover:bg-[#F0EDE8] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={dispatchingSos || hasActiveSos}
+                onClick={() =>
+                  void handleRequestAmbulance(
+                    pendingSosConfirm.reason,
+                    pendingSosConfirm.destinationHospitalId,
+                  )
+                }
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-[#991B1B] disabled:opacity-50"
+              >
+                <Siren className="h-4 w-4" />
+                {dispatchingSos ? 'Alerting Drivers...' : 'Confirm SOS'}
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Ambulance,
   ArrowRight,
   Building2,
   Eye,
@@ -13,7 +14,7 @@ import {
 import { api } from '../api';
 import type { AuthUser, Landmark } from '../types';
 
-export type PortalLoginRole = 'patient' | 'doctor' | 'hospital_admin';
+export type PortalLoginRole = 'patient' | 'doctor' | 'hospital_admin' | 'ambulance_operator';
 
 interface Props {
   landmarks: Landmark[];
@@ -60,6 +61,19 @@ const ROLE_CARDS: {
     demoAccounts: [
       { label: 'Manipal Hospital', identifier: 'hospital@manipal.smartcare.in' },
       { label: 'Fortis Hospital', identifier: 'hospital@fortis.smartcare.in' },
+    ],
+  },
+  {
+    role: 'ambulance_operator',
+    title: 'Ambulance Driver',
+    subtitle: 'Receive instant emergency alarm alerts, view patient home location, and navigate to pickup.',
+    icon: Ambulance,
+    defaultIdentifier: 'driver1@smartcare.in',
+    demoAccounts: [
+      { label: 'Ramesh Kumar (#1081)', identifier: 'driver1@smartcare.in' },
+      { label: 'Manjunath S. (#2045)', identifier: 'driver2@smartcare.in' },
+      { label: 'Imran Pasha (#8832)', identifier: 'driver3@smartcare.in' },
+      { label: 'Venkatesh R. (#4410)', identifier: 'driver4@smartcare.in' },
     ],
   },
 ];
@@ -171,12 +185,12 @@ export function LoginPage({ landmarks, onAuthenticated }: Props) {
             Sign in to your portal
           </h1>
           <p className="mx-auto mt-2 max-w-lg text-sm text-[#4E444B]">
-            Choose your role below to continue as a Patient, Doctor, or Hospital Admin.
+            Choose your role below to continue as a Patient, Doctor, Hospital Admin, or Ambulance Driver.
           </p>
         </div>
 
-        {/* 3 Clean Role Selector Cards */}
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
+        {/* 4 Clean Role Selector Cards */}
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {ROLE_CARDS.map((card) => {
             const Icon = card.icon;
             const active = selectedRole === card.role;
