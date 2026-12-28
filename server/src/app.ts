@@ -529,7 +529,7 @@ export function createApp(
 
     const hospitals = await rankHospitals(db, { specialty, lat, lng, includeStale });
     res.json({
-      formula: 'Score = 0.5 × specialty match + 0.3 × proximity + 0.2 × doctor availability',
+      formula: 'Filtered by specialty · Score = 0.45 × travel time + 0.35 × open slots + 0.20 × data freshness',
       paidPlacementUsed: false,
       query: { specialty: specialty || null, lat, lng, includeStale },
       hospitals,
@@ -995,13 +995,16 @@ export function createApp(
   app.post(
     '/api/ambulance/requests/:id/acknowledge',
     requireRole('hospital_admin'),
-    async (req, res) => {
-      const updated = await dispatchService.acknowledgeHospitalAlert(String(req.params.id));
-      if (!updated) {
-        res.status(404).json({ error: 'Ambulance request not found.' });
+    async (req: AuthenticatedRequest, res) => {
+      const result = await dispatchService.acknowledgeHospitalAlert(
+        String(req.params.id),
+        req.user?.hospitalId || undefined,
+      );
+      if (!result.ok) {
+        res.status(result.code).json({ error: result.error });
         return;
       }
-      res.json({ request: updated });
+      res.json({ request: result.request });
     },
   );
 

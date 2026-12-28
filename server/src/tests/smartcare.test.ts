@@ -97,15 +97,33 @@ describe('SmartCare AI — Core Guarantees & Pilot Targets', () => {
     expect(uncertainRes.body.urgency).toBe('urgent');
   });
 
-  it('computes exact 0.5/0.3/0.2 transparent ranking, flags stale hospitals, and clears stale on refresh', async () => {
-    const score = computeHospitalScore({
-      specialtyMatch: 1,
+  it('filters by specialty and ranks on travel time (45%), open slots (35%), and data freshness (20%)', async () => {
+    // 3 km => ~8 min travel => travelTime = 1 - 8/45 = 0.822
+    // earliestSlot 30m (1.0 * 0.7) + 6 open slots (1.0 * 0.3) => openSlots = 1.0
+    // updatedMinsAgo 4 => dataFreshness = 1.0
+    // Score = 0.45 * 0.822 + 0.35 * 1.0 + 0.20 * 1.0 = 0.3699 + 0.35 + 0.20 = 0.92
+    const freshScore = computeHospitalScore({
       distanceKm: 3,
       earliestSlotMinsAway: 30,
+      openSlotCount: 6,
+      updatedMinsAgo: 4,
       isStale: false,
     });
-    // 0.5*1 + 0.3*(1 - 3/15) + 0.2*1 = 0.5 + 0.24 + 0.2 = 0.94
-    expect(score.score).toBe(0.94);
+    expect(freshScore.score).toBe(0.92);
+    expect(freshScore.travelTime).toBe(0.822);
+    expect(freshScore.openSlots).toBe(1);
+    expect(freshScore.dataFreshness).toBe(1);
+
+    // Same distance & slots but stale data (95m ago) scores substantially lower
+    const staleScore = computeHospitalScore({
+      distanceKm: 3,
+      earliestSlotMinsAway: 30,
+      openSlotCount: 6,
+      updatedMinsAgo: 95,
+      isStale: true,
+    });
+    expect(staleScore.dataFreshness).toBe(0.1);
+    expect(staleScore.score).toBeLessThan(freshScore.score);
 
     const res = await request(ctx.app).get(
       '/api/hospitals?specialty=Cardiology&lat=12.9352&lng=77.6245',
@@ -114,11 +132,16 @@ describe('SmartCare AI — Core Guarantees & Pilot Targets', () => {
     expect(res.body.paidPlacementUsed).toBe(false);
     expect(res.body.hospitals.length).toBeGreaterThanOrEqual(3);
 
-    // Every result has the required specialty and plain-English reasonSummary
+    // Every result is filtered to the required specialty and ranked with the new breakdown
     for (const h of res.body.hospitals) {
       expect(h.specialties).toContain('Cardiology');
       expect(h.reasonSummary).toContain('Cardiology available');
       expect(h.reasonSummary).toContain('km');
+      expect(h.scoreBreakdown.weights).toEqual({
+        travelTime: 0.45,
+        openSlots: 0.35,
+        dataFreshness: 0.2,
+      });
     }
 
     // Fortis is seeded 95 mins stale
@@ -127,7 +150,7 @@ describe('SmartCare AI — Core Guarantees & Pilot Targets', () => {
     expect(fortisBefore.isStale).toBe(true);
     expect(fortisBefore.staleWarning).toBeTruthy();
 
-    // Fortis admin refreshes availability -> stale flag clears
+    // Fortis admin refreshes availability -> stale flag clears and freshness score jumps to 1.0
     const loginRes = await request(ctx.app)
       .post('/api/auth/demo-switch')
       .send({ userId: 'user-hosp-fortis' });
@@ -143,6 +166,45 @@ describe('SmartCare AI — Core Guarantees & Pilot Targets', () => {
     const fortisAfter = afterRes.body.hospitals.find((h: { id: string }) => h.id === 'hosp-fortis');
     expect(fortisAfter.isStale).toBe(false);
     expect(fortisAfter.emergencyBedsAvailable).toBe(8);
+    expect(fortisAfter.scoreBreakdown.dataFreshness).toBe(1);
+    expect(fortisAfter.score).toBeGreaterThan(fortisBefore.score);
+  });
+
+  it('selects ER-capable hospitals, reroutes if unacknowledged, and locks onto acknowledging ER hospital', async () => {
+    // Request near Indiranagar Care Clinic (which is NOT emergency_capable) for chest pain
+    // Even if caller passes non-ER clinic ID, backend must reject it and choose an ER-capable hospital!
+    const reqRes = await request(ctx.app)
+      .post('/api/ambulance/requests')
+      .send({
+        pickupLat: 12.9718,
+        pickupLng: 77.6412,
+        pickupLandmark: 'Indiranagar 12th Main',
+        redFlagReason: 'Severe chest pain',
+        destinationHospitalId: 'hosp-indiranagar',
+      });
+    expect(reqRes.status).toBe(201);
+    const initialHospId = reqRes.body.request.destinationHospital?.id;
+    expect(initialHospId).toBeTruthy();
+    expect(initialHospId).not.toBe('hosp-indiranagar');
+    expect(reqRes.body.request.hospitalAcknowledged).toBe(false);
+
+    // Wait past the 250ms test timeout without acknowledgment -> auto-reroutes to next ER-capable hospital
+    await new Promise((r) => setTimeout(r, 350));
+    const reroutedRes = await request(ctx.app).get(`/api/ambulance/requests/${reqRes.body.request.id}`);
+    expect(reroutedRes.status).toBe(200);
+    expect(reroutedRes.body.request.destinationHospital?.id).toBeTruthy();
+    expect(reroutedRes.body.request.destinationHospital?.id).not.toBe(initialHospId);
+
+    // Manipal ER admin acknowledges the alert -> destination locks onto Manipal and hospitalAcknowledged = true
+    const manipalAuth = await request(ctx.app)
+      .post('/api/auth/demo-switch')
+      .send({ userId: 'user-hosp-manipal' });
+    const ackRes = await request(ctx.app)
+      .post(`/api/ambulance/requests/${reqRes.body.request.id}/acknowledge`)
+      .set('Authorization', `Bearer ${manipalAuth.body.token}`);
+    expect(ackRes.status).toBe(200);
+    expect(ackRes.body.request.hospitalAcknowledged).toBe(true);
+    expect(ackRes.body.request.destinationHospital?.id).toBe('hosp-manipal');
   });
 
   it('prevents double-booking under 25 simultaneous requests via PostgreSQL partial unique index and offers next slot', async () => {

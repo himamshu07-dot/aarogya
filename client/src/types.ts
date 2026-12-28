@@ -97,12 +97,14 @@ export interface RankedHospital {
   isStale: boolean;
   staleWarning: string | null;
   distanceKm: number;
+  estimatedTravelMins: number;
+  openSlotCount: number;
   score: number;
   scoreBreakdown: {
-    specialtyMatch: number;
-    proximity: number;
-    doctorAvailability: number;
-    weights: { specialty: number; proximity: number; availability: number };
+    travelTime: number;
+    openSlots: number;
+    dataFreshness: number;
+    weights: { travelTime: number; openSlots: number; dataFreshness: number };
   };
   reasonSummary: string;
   nextAvailableSlotLabel: string | null;

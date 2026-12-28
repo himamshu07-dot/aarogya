@@ -63,6 +63,7 @@ export function HospitalDashboard({
   const [notice, setNotice] = useState<string | null>(null);
   const [freeingId, setFreeingId] = useState<string | null>(null);
   const [allocatingId, setAllocatingId] = useState<string | null>(null);
+  const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
 
   // Patient records search
   const [patientSearch, setPatientSearch] = useState('');
@@ -203,6 +204,24 @@ export function HospitalDashboard({
       setDispatchError(err instanceof Error ? err.message : 'Failed to allocate ambulance.');
     } finally {
       setAllocatingId(null);
+    }
+  };
+
+  const handleAcknowledgeEr = async (req: AmbulanceRequest) => {
+    setAcknowledgingId(req.id);
+    setDispatchError(null);
+    setNotice(null);
+    try {
+      await api.acknowledgeHospitalAlert(req.id, token);
+      setNotice(
+        `ER Alert acknowledged for ${req.callerName || 'Emergency Patient'} — destination locked to ${hospital?.name || 'your hospital'}.`,
+      );
+      await loadData();
+      onDataUpdated();
+    } catch (err) {
+      setDispatchError(err instanceof Error ? err.message : 'Failed to acknowledge ER alert.');
+    } finally {
+      setAcknowledgingId(null);
     }
   };
 
@@ -408,19 +427,38 @@ export function HospitalDashboard({
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={allocatingId === req.id || freeAmbulances.length === 0}
-                      onClick={() => void handleAllocateSos(req)}
-                      className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#991B1B] disabled:opacity-50"
-                    >
-                      <Ambulance className="h-4 w-4" />
-                      {allocatingId === req.id
-                        ? 'Allocating...'
-                        : freeAmbulances.length > 0
-                          ? `Allocate (#${lastFourDigits(freeAmbulances[0].vehicleNumber)})`
-                          : 'No Free Ambulance'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!req.hospitalAcknowledged ? (
+                        <button
+                          type="button"
+                          disabled={acknowledgingId === req.id}
+                          onClick={() => void handleAcknowledgeEr(req)}
+                          className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#047857] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#065F46] disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          {acknowledgingId === req.id ? 'Acknowledging...' : 'Acknowledge ER Alert'}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-3 py-1.5 text-xs font-bold text-[#065F46]">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          ER Acknowledged ({req.destinationHospital?.name})
+                        </span>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={allocatingId === req.id || freeAmbulances.length === 0}
+                        onClick={() => void handleAllocateSos(req)}
+                        className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#991B1B] disabled:opacity-50"
+                      >
+                        <Ambulance className="h-4 w-4" />
+                        {allocatingId === req.id
+                          ? 'Allocating...'
+                          : freeAmbulances.length > 0
+                            ? `Allocate (#${lastFourDigits(freeAmbulances[0].vehicleNumber)})`
+                            : 'No Free Ambulance'}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

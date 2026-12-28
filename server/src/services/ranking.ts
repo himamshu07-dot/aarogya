@@ -45,56 +45,82 @@ export interface RankedHospital {
   isStale: boolean;
   staleWarning: string | null;
   distanceKm: number;
+  estimatedTravelMins: number;
+  openSlotCount: number;
   score: number;
   scoreBreakdown: {
-    specialtyMatch: number;
-    proximity: number;
-    doctorAvailability: number;
-    weights: { specialty: number; proximity: number; availability: number };
+    travelTime: number;
+    openSlots: number;
+    dataFreshness: number;
+    weights: { travelTime: number; openSlots: number; dataFreshness: number };
   };
   reasonSummary: string;
   nextAvailableSlotLabel: string | null;
   doctors: HospitalDoctorSummary[];
 }
 
+export const RANKING_WEIGHTS = {
+  travelTime: 0.45,
+  openSlots: 0.35,
+  dataFreshness: 0.2,
+} as const;
+
+export function estimateTravelMins(distanceKm: number): number {
+  // Urban city average speed ~24 km/h (2.5 mins/km), minimum 2 mins
+  return Math.max(2, Math.round((distanceKm / 24) * 60));
+}
+
 export function computeHospitalScore(params: {
-  specialtyMatch: number;
   distanceKm: number;
   earliestSlotMinsAway: number | null;
-  isStale: boolean;
+  openSlotCount: number;
+  updatedMinsAgo: number;
+  isStale?: boolean;
 }): {
   score: number;
-  specialtyMatch: number;
-  proximity: number;
-  doctorAvailability: number;
+  estimatedTravelMins: number;
+  travelTime: number;
+  openSlots: number;
+  dataFreshness: number;
 } {
-  const specialtyMatch = Math.max(0, Math.min(1, params.specialtyMatch));
-  // 0 km => 1.0, 15+ km => 0.0
-  const proximity = Math.max(0, Math.min(1, Number((1 - params.distanceKm / 15).toFixed(3))));
+  const estimatedTravelMins = estimateTravelMins(params.distanceKm);
+  // 0 min => 1.0, 45+ min => 0.0
+  const travelTime = Math.max(0, Math.min(1, Number((1 - estimatedTravelMins / 45).toFixed(3))));
 
-  let doctorAvailability = 0;
-  if (params.earliestSlotMinsAway !== null) {
-    if (params.earliestSlotMinsAway <= 60) doctorAvailability = 1.0;
-    else if (params.earliestSlotMinsAway <= 120) doctorAvailability = 0.85;
-    else if (params.earliestSlotMinsAway <= 240) doctorAvailability = 0.65;
-    else doctorAvailability = 0.45;
+  // Open slots combines how soon the next slot is (70%) + open slot count capacity (30%)
+  let openSlots = 0;
+  if (params.earliestSlotMinsAway !== null && params.openSlotCount > 0) {
+    let immediacy = 0.45;
+    if (params.earliestSlotMinsAway <= 60) immediacy = 1.0;
+    else if (params.earliestSlotMinsAway <= 120) immediacy = 0.85;
+    else if (params.earliestSlotMinsAway <= 240) immediacy = 0.65;
+
+    const volume = Math.min(1, params.openSlotCount / 6);
+    openSlots = Number((0.7 * immediacy + 0.3 * volume).toFixed(3));
   }
 
-  // Penalize stale availability so fresh hospitals rank higher while keeping stale ones visible with warning
-  if (params.isStale) {
-    doctorAvailability = Math.min(doctorAvailability, 0.25);
-  }
+  // Data freshness rewards recently verified hospital availability
+  let dataFreshness: number;
+  if (params.updatedMinsAgo <= 5) dataFreshness = 1.0;
+  else if (params.updatedMinsAgo <= 15) dataFreshness = 0.85;
+  else if (params.updatedMinsAgo <= config.staleThresholdMins && !params.isStale) dataFreshness = 0.65;
+  else if (params.updatedMinsAgo <= 60) dataFreshness = 0.3;
+  else dataFreshness = 0.1;
 
-  // Exact formula from specification:
-  // Score = 0.5 * specialty match + 0.3 * proximity + 0.2 * doctor availability
-  const rawScore = 0.5 * specialtyMatch + 0.3 * proximity + 0.2 * doctorAvailability;
+  // Specialty is applied as a filter before ranking.
+  // Score = 0.45 * travel time + 0.35 * open slots + 0.20 * data freshness
+  const rawScore =
+    RANKING_WEIGHTS.travelTime * travelTime +
+    RANKING_WEIGHTS.openSlots * openSlots +
+    RANKING_WEIGHTS.dataFreshness * dataFreshness;
   const score = Number(rawScore.toFixed(3));
 
   return {
     score,
-    specialtyMatch: Number(specialtyMatch.toFixed(3)),
-    proximity,
-    doctorAvailability: Number(doctorAvailability.toFixed(3)),
+    estimatedTravelMins,
+    travelTime,
+    openSlots,
+    dataFreshness: Number(dataFreshness.toFixed(3)),
   };
 }
 
@@ -206,14 +232,17 @@ export async function rankHospitals(
     const distanceKm = haversineKm(options.lat, options.lng, h.lat, h.lng);
     const earliestSlotMinsAway =
       earliestSlotMs !== null ? Math.max(0, Math.round((earliestSlotMs - nowMs) / 60_000)) : null;
+    const totalOpenSlots = doctorSummaries.reduce((sum, d) => sum + d.availableSlotCount, 0);
+    const isEmergencyQuery = requestedSpecialty === 'Emergency & Trauma';
 
     const scoreCalc = computeHospitalScore({
-      specialtyMatch: hasSpecialty ? 1 : 0,
       distanceKm,
       earliestSlotMinsAway:
-        requestedSpecialty === 'Emergency & Trauma' && h.emergency_capable
+        isEmergencyQuery && h.emergency_capable && h.emergency_beds_available > 0
           ? 0
           : earliestSlotMinsAway,
+      openSlotCount: isEmergencyQuery ? h.emergency_beds_available : totalOpenSlots,
+      updatedMinsAgo,
       isStale,
     });
 
@@ -221,12 +250,12 @@ export async function rankHospitals(
       ? `${requestedSpecialty} available`
       : `${h.specialties.length} specialties`;
     const slotText =
-      requestedSpecialty === 'Emergency & Trauma'
+      isEmergencyQuery
         ? `${h.emergency_beds_available} ER beds open`
         : earliestSlotLabel
-          ? `next slot ${earliestSlotLabel}`
+          ? `next slot ${earliestSlotLabel} (${totalOpenSlots} open)`
           : 'no upcoming slots';
-    const staleSuffix = isStale ? ` · stale (${updatedMinsAgo}m ago)` : '';
+    const staleSuffix = isStale ? ` · stale (${updatedMinsAgo}m ago)` : ` · fresh (${updatedMinsAgo}m ago)`;
 
     ranked.push({
       id: h.id,
@@ -247,14 +276,16 @@ export async function rankHospitals(
         ? `Availability was last updated ${updatedMinsAgo} minutes ago. Call hospital to confirm before traveling.`
         : null,
       distanceKm,
+      estimatedTravelMins: scoreCalc.estimatedTravelMins,
+      openSlotCount: isEmergencyQuery ? h.emergency_beds_available : totalOpenSlots,
       score: scoreCalc.score,
       scoreBreakdown: {
-        specialtyMatch: scoreCalc.specialtyMatch,
-        proximity: scoreCalc.proximity,
-        doctorAvailability: scoreCalc.doctorAvailability,
-        weights: { specialty: 0.5, proximity: 0.3, availability: 0.2 },
+        travelTime: scoreCalc.travelTime,
+        openSlots: scoreCalc.openSlots,
+        dataFreshness: scoreCalc.dataFreshness,
+        weights: { ...RANKING_WEIGHTS },
       },
-      reasonSummary: `${specialtyText} · ${distanceKm} km · ${slotText}${staleSuffix}`,
+      reasonSummary: `${specialtyText} · ${distanceKm} km (~${scoreCalc.estimatedTravelMins} min) · ${slotText}${staleSuffix}`,
       nextAvailableSlotLabel: earliestSlotLabel,
       doctors: doctorSummaries,
     });

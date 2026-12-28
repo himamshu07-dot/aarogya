@@ -345,43 +345,43 @@ export function HospitalExplorer({
                     <div className="space-y-1.5 text-[11px] text-[#4E444B]">
                       <div>
                         <div className="flex justify-between">
-                          <span>Specialty (50%)</span>
+                          <span>Travel Time (~{h.estimatedTravelMins}m · 45%)</span>
                           <span className="font-mono tabular-nums">
-                            {Math.round(h.scoreBreakdown.specialtyMatch * 100)}%
+                            {Math.round(h.scoreBreakdown.travelTime * 100)}%
                           </span>
                         </div>
                         <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-[#E5E2DD]">
                           <div
                             className="h-full bg-[#32102F]"
-                            style={{ width: `${h.scoreBreakdown.specialtyMatch * 100}%` }}
+                            style={{ width: `${h.scoreBreakdown.travelTime * 100}%` }}
                           />
                         </div>
                       </div>
                       <div>
                         <div className="flex justify-between">
-                          <span>Proximity ({h.distanceKm} km · 30%)</span>
+                          <span>Open Slots (35%)</span>
                           <span className="font-mono tabular-nums">
-                            {Math.round(h.scoreBreakdown.proximity * 100)}%
+                            {Math.round(h.scoreBreakdown.openSlots * 100)}%
                           </span>
                         </div>
                         <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-[#E5E2DD]">
                           <div
                             className="h-full bg-[#924A31]"
-                            style={{ width: `${h.scoreBreakdown.proximity * 100}%` }}
+                            style={{ width: `${h.scoreBreakdown.openSlots * 100}%` }}
                           />
                         </div>
                       </div>
                       <div>
                         <div className="flex justify-between">
-                          <span>Availability (20%)</span>
+                          <span>Data Freshness (20%)</span>
                           <span className="font-mono tabular-nums">
-                            {Math.round(h.scoreBreakdown.doctorAvailability * 100)}%
+                            {Math.round(h.scoreBreakdown.dataFreshness * 100)}%
                           </span>
                         </div>
                         <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-[#E5E2DD]">
                           <div
                             className={`h-full ${h.isStale ? 'bg-[#B45309]' : 'bg-[#047857]'}`}
-                            style={{ width: `${h.scoreBreakdown.doctorAvailability * 100}%` }}
+                            style={{ width: `${h.scoreBreakdown.dataFreshness * 100}%` }}
                           />
                         </div>
                       </div>

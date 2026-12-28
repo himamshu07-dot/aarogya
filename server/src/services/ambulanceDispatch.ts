@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Database } from '../db/client.js';
 import { config } from '../config.js';
-import { haversineKm } from './ranking.js';
+import { estimateTravelMins, haversineKm } from './ranking.js';
 import { eventBus } from './events.js';
 
 export type AmbulanceRequestStatus =
@@ -121,8 +121,18 @@ async function fetchRoadRoute(
   ];
 }
 
+export function inferEmergencySpecialty(redFlagReason?: string | null): string | null {
+  const text = (redFlagReason || '').toLowerCase();
+  if (/(chest|heart|cardiac|palpitation|angina)/.test(text)) return 'Cardiology';
+  if (/(stroke|seizure|head injury|unconscious|faint|paralysis|slurred)/.test(text)) return 'Neurology';
+  if (/(fracture|bone|road accident|trauma|crash|fall)/.test(text)) return 'Orthopedics';
+  return null;
+}
+
 export class AmbulanceDispatchService {
   private timers = new Map<string, NodeJS.Timeout>();
+  private hospitalAckTimers = new Map<string, NodeJS.Timeout>();
+  private unacknowledgedHospitals = new Map<string, string[]>();
   private gpsIntervals = new Map<string, NodeJS.Timeout>();
   private roadRoutes = new Map<string, CachedRoadRoute>();
 
@@ -136,11 +146,24 @@ export class AmbulanceDispatchService {
       clearTimeout(t);
     }
     this.timers.clear();
+    for (const ht of this.hospitalAckTimers.values()) {
+      clearTimeout(ht);
+    }
+    this.hospitalAckTimers.clear();
+    this.unacknowledgedHospitals.clear();
     for (const g of this.gpsIntervals.values()) {
       clearInterval(g);
     }
     this.gpsIntervals.clear();
     this.roadRoutes.clear();
+  }
+
+  private clearHospitalAckTimer(requestId: string): void {
+    const existing = this.hospitalAckTimers.get(requestId);
+    if (existing) {
+      clearTimeout(existing);
+      this.hospitalAckTimers.delete(requestId);
+    }
   }
 
   private clearGpsLoop(requestId: string): void {
@@ -281,6 +304,7 @@ export class AmbulanceDispatchService {
       return { ok: false, code: 404, error: 'Ambulance request not found.' };
     }
     this.clearTimer(requestId);
+    this.clearHospitalAckTimer(requestId);
     this.clearGpsLoop(requestId);
     this.roadRoutes.delete(requestId);
 
@@ -348,15 +372,159 @@ export class AmbulanceDispatchService {
     return eligible[0].id;
   }
 
-  private async pickNearestEmergencyHospital(lat: number, lng: number): Promise<string | null> {
-    const res = await this.db.query<{ id: string; lat: number; lng: number }>(
-      `SELECT id, lat, lng FROM hospitals WHERE emergency_capable = TRUE`,
+  async pickBestEmergencyHospital(
+    lat: number,
+    lng: number,
+    options?: {
+      redFlagReason?: string | null;
+      excludeHospitalIds?: string[];
+      requestedHospitalId?: string;
+    },
+  ): Promise<string | null> {
+    const res = await this.db.query<{
+      id: string;
+      lat: number;
+      lng: number;
+      emergency_capable: boolean;
+      emergency_beds_available: number;
+      specialties: string[];
+      availability_updated_at: string | Date;
+    }>(
+      `SELECT id, lat, lng, emergency_capable, emergency_beds_available, specialties, availability_updated_at
+       FROM hospitals
+       WHERE emergency_capable = TRUE`,
     );
-    if (res.rows.length === 0) return null;
-    const sorted = res.rows
-      .map((h) => ({ id: h.id, dist: haversineKm(lat, lng, h.lat, h.lng) }))
-      .sort((a, b) => a.dist - b.dist);
-    return sorted[0].id;
+
+    const excluded = new Set(options?.excludeHospitalIds || []);
+    const candidates = res.rows.filter((h) => !excluded.has(h.id));
+    if (candidates.length === 0) return null;
+
+    // If caller explicitly selected an ER-capable hospital with open ER beds, honor it
+    if (options?.requestedHospitalId) {
+      const explicit = candidates.find(
+        (h) => h.id === options.requestedHospitalId && h.emergency_capable && h.emergency_beds_available > 0,
+      );
+      if (explicit) return explicit.id;
+    }
+
+    const neededSpecialty = inferEmergencySpecialty(options?.redFlagReason);
+    const nowMs = Date.now();
+
+    // Rank ER-capable hospitals by:
+    // - ER bed availability (35%): open ER beds required/strongly preferred
+    // - Specialty & Trauma capability (25%): matches emergency type + Emergency & Trauma
+    // - Travel time (25%): shorter travel time preferred
+    // - ER data freshness (15%): recently verified ER capacity over stale records
+    const scored = candidates.map((h) => {
+      const distKm = haversineKm(lat, lng, h.lat, h.lng);
+      const travelMins = estimateTravelMins(distKm);
+      const travelScore = Math.max(0, Math.min(1, 1 - travelMins / 45));
+
+      const bedScore =
+        h.emergency_beds_available > 0 ? Math.min(1, 0.4 + h.emergency_beds_available / 10) : 0;
+
+      const hasTrauma = h.specialties.some((s) => s.toLowerCase() === 'emergency & trauma');
+      const hasClinicalSpec = neededSpecialty
+        ? h.specialties.some((s) => s.toLowerCase() === neededSpecialty.toLowerCase())
+        : true;
+      const capabilityScore =
+        hasTrauma && hasClinicalSpec ? 1.0 : hasClinicalSpec ? 0.7 : hasTrauma ? 0.55 : 0.2;
+
+      const updatedMinsAgo = Math.max(
+        0,
+        Math.round((nowMs - new Date(h.availability_updated_at).getTime()) / 60_000),
+      );
+      const freshnessScore = updatedMinsAgo <= config.staleThresholdMins ? 1.0 : 0.2;
+
+      const totalScore =
+        0.35 * bedScore + 0.25 * capabilityScore + 0.25 * travelScore + 0.15 * freshnessScore;
+
+      return { id: h.id, totalScore, distKm };
+    });
+
+    scored.sort((a, b) => b.totalScore - a.totalScore || a.distKm - b.distKm);
+    return scored[0].id;
+  }
+
+  private scheduleHospitalAckCheck(requestId: string): void {
+    this.clearHospitalAckTimer(requestId);
+    const timer = setTimeout(() => {
+      void this.rerouteUnacknowledgedHospital(requestId).catch(() => {});
+    }, this.timeoutMs);
+    timer.unref?.();
+    this.hospitalAckTimers.set(requestId, timer);
+  }
+
+  async rerouteUnacknowledgedHospital(requestId: string): Promise<AmbulanceRequestView | null> {
+    this.clearHospitalAckTimer(requestId);
+
+    const res = await this.db.query<{
+      status: AmbulanceRequestStatus;
+      destination_hospital_id: string | null;
+      hospital_acknowledged: boolean;
+      pickup_lat: number;
+      pickup_lng: number;
+      red_flag_reason: string;
+    }>(
+      `SELECT status, destination_hospital_id, hospital_acknowledged, pickup_lat, pickup_lng, red_flag_reason
+       FROM ambulance_requests WHERE id = $1`,
+      [requestId],
+    );
+
+    const row = res.rows[0];
+    if (
+      !row ||
+      row.hospital_acknowledged ||
+      row.status === 'arrived' ||
+      row.status === 'cancelled'
+    ) {
+      return null;
+    }
+
+    const prevExcluded = this.unacknowledgedHospitals.get(requestId) || [];
+    if (row.destination_hospital_id && !prevExcluded.includes(row.destination_hospital_id)) {
+      prevExcluded.push(row.destination_hospital_id);
+      this.unacknowledgedHospitals.set(requestId, prevExcluded);
+    }
+
+    const nextHospitalId = await this.pickBestEmergencyHospital(
+      Number(row.pickup_lat),
+      Number(row.pickup_lng),
+      {
+        redFlagReason: row.red_flag_reason,
+        excludeHospitalIds: prevExcluded,
+      },
+    );
+
+    if (!nextHospitalId || nextHospitalId === row.destination_hospital_id) {
+      return null;
+    }
+
+    await this.db.query(
+      `UPDATE ambulance_requests
+       SET destination_hospital_id = $2,
+           hospital_alerted = TRUE,
+           hospital_acknowledged = FALSE,
+           updated_at = NOW()
+       WHERE id = $1 AND hospital_acknowledged = FALSE`,
+      [requestId, nextHospitalId],
+    );
+
+    // If ambulance is heading to hospital, reset cached road route so it reroutes to the new hospital
+    const cached = this.roadRoutes.get(requestId);
+    if (cached && cached.phase === 'to_hospital') {
+      this.roadRoutes.delete(requestId);
+      void this.ensureRoadRoute(requestId).catch(() => {});
+    }
+
+    this.scheduleHospitalAckCheck(requestId);
+
+    const view = await this.getRequestById(requestId);
+    if (view) {
+      eventBus.emit('ambulance_update', view);
+      eventBus.emit('hospital_alert', view);
+    }
+    return view;
   }
 
   async getRequestById(requestId: string): Promise<AmbulanceRequestView | null> {
@@ -533,9 +701,14 @@ export class AmbulanceDispatchService {
     autoAssign?: boolean;
   }): Promise<AmbulanceRequestView> {
     const id = `amb-req-${crypto.randomBytes(4).toString('hex')}`;
-    const destinationHospitalId =
-      input.destinationHospitalId ||
-      (await this.pickNearestEmergencyHospital(input.pickupLat, input.pickupLng));
+    const destinationHospitalId = await this.pickBestEmergencyHospital(
+      input.pickupLat,
+      input.pickupLng,
+      {
+        redFlagReason: input.redFlagReason,
+        requestedHospitalId: input.destinationHospitalId,
+      },
+    );
 
     const firstAmbulanceId = await this.pickBestAvailableAmbulance(
       input.pickupLat,
@@ -578,6 +751,10 @@ export class AmbulanceDispatchService {
       this.startGpsSimulation(id);
     } else if (firstAmbulanceId) {
       this.scheduleEscalation(id);
+    }
+
+    if (destinationHospitalId) {
+      this.scheduleHospitalAckCheck(id);
     }
 
     const view = (await this.getRequestById(id))!;
@@ -761,6 +938,7 @@ export class AmbulanceDispatchService {
 
     if (nextStatus === 'arrived' || nextStatus === 'cancelled') {
       this.clearTimer(requestId);
+      this.clearHospitalAckTimer(requestId);
       this.clearGpsLoop(requestId);
       if (row.ambulance_id) {
         await this.db.query(
@@ -776,16 +954,68 @@ export class AmbulanceDispatchService {
     return { ok: true, request: view };
   }
 
-  async acknowledgeHospitalAlert(requestId: string): Promise<AmbulanceRequestView | null> {
-    await this.db.query(
-      `UPDATE ambulance_requests SET hospital_acknowledged = TRUE, updated_at = NOW() WHERE id = $1`,
+  async acknowledgeHospitalAlert(
+    requestId: string,
+    acknowledgingHospitalId?: string,
+  ): Promise<{ ok: true; request: AmbulanceRequestView } | { ok: false; code: number; error: string }> {
+    const reqRes = await this.db.query<{
+      id: string;
+      destination_hospital_id: string | null;
+      status: AmbulanceRequestStatus;
+    }>(
+      `SELECT id, destination_hospital_id, status FROM ambulance_requests WHERE id = $1`,
       [requestId],
     );
-    const view = await this.getRequestById(requestId);
-    if (view) {
-      eventBus.emit('hospital_alert', view);
-      eventBus.emit('ambulance_update', view);
+    const existing = reqRes.rows[0];
+    if (!existing) {
+      return { ok: false, code: 404, error: 'Ambulance request not found.' };
     }
-    return view;
+
+    const targetHospitalId = acknowledgingHospitalId || existing.destination_hospital_id;
+    if (targetHospitalId) {
+      const hospRes = await this.db.query<{ emergency_capable: boolean }>(
+        `SELECT emergency_capable FROM hospitals WHERE id = $1`,
+        [targetHospitalId],
+      );
+      if (!hospRes.rows[0]) {
+        return { ok: false, code: 404, error: 'Hospital not found.' };
+      }
+      if (!hospRes.rows[0].emergency_capable) {
+        return {
+          ok: false,
+          code: 400,
+          error: 'Only ER-capable hospitals can acknowledge and receive emergency ambulances.',
+        };
+      }
+    }
+
+    this.clearHospitalAckTimer(requestId);
+    this.unacknowledgedHospitals.delete(requestId);
+
+    const destinationChanged =
+      Boolean(targetHospitalId) && targetHospitalId !== existing.destination_hospital_id;
+
+    await this.db.query(
+      `UPDATE ambulance_requests
+       SET destination_hospital_id = COALESCE($2, destination_hospital_id),
+           hospital_alerted = TRUE,
+           hospital_acknowledged = TRUE,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [requestId, targetHospitalId ?? null],
+    );
+
+    if (destinationChanged) {
+      const cached = this.roadRoutes.get(requestId);
+      if (cached && cached.phase === 'to_hospital') {
+        this.roadRoutes.delete(requestId);
+        void this.ensureRoadRoute(requestId).catch(() => {});
+      }
+    }
+
+    const view = (await this.getRequestById(requestId))!;
+    eventBus.emit('hospital_alert', view);
+    eventBus.emit('ambulance_update', view);
+    return { ok: true, request: view };
   }
 }
